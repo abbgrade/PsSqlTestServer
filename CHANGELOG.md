@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-10
+
+### Added
+
+- Added verbose output showing the versions of the Az modules used by `Test-SqlTestAzure`.
+- Added verbose output showing installed LocalDB versions in `Test-SqlTestLocalDb`.
+- Added `Get-SqlTestAzureSubscription` to resolve one test subscription from an explicit subscription or settings directory, ambient configuration, or the current Azure context.
+- Added `New-SqlTestSettings` to create a settings file.
+
+### Changed
+
+- Azure integration tests use the shared subscription resolver and fall back to the current Azure context.
+
+### Changed
+
+- Clarified the optional dependencies and tested versions for the Azure SQL, Docker, and LocalDB backends in the README.
+
 ## [1.8.0] - 2026-11-08
 
 ### Changed

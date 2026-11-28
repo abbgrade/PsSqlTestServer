@@ -76,16 +76,15 @@ Describe New-AzureDatabase -Tag Azure {
         BeforeAll {
             $AzureAvailable = Test-SqlTestAzure
             if ( $AzureAvailable ) {
-                . $PSScriptRoot\Helper\Get-TestAzureSubscription.ps1
                 . $PSScriptRoot\Helper\Get-TestAzureInstanceParameter.ps1
-                $Subscription = Get-TestAzureSubscription
+                $Subscription = (Get-TestAzureInstanceParameter -ErrorAction Stop).Subscription
             }
         }
 
         Context Instance {
             BeforeAll {
                 if ( $AzureAvailable ) {
-                    $parameters = Get-TestAzureInstanceParameter
+                    $parameters = Get-TestAzureInstanceParameter -ErrorAction Stop
                     $Instance = New-SqlTestAzureInstance @parameters
                 }
             }

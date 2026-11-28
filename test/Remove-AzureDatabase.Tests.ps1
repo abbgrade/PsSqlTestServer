@@ -42,7 +42,6 @@ Describe Remove-AzureDatabase -Tag Azure {
             Import-Module $PSScriptRoot\..\src\PsSqlTestServer.psd1 -ErrorAction Stop
             $AzureAvailable = Test-SqlTestAzure
             if ( $AzureAvailable ) {
-                . $PSScriptRoot\Helper\Get-TestAzureSubscription.ps1
                 . $PSScriptRoot\Helper\Get-TestAzureInstanceParameter.ps1
             }
         }
@@ -50,7 +49,7 @@ Describe Remove-AzureDatabase -Tag Azure {
         Context Instance {
             BeforeAll {
                 if ( $AzureAvailable ) {
-                    $parameters = Get-TestAzureInstanceParameter
+                    $parameters = Get-TestAzureInstanceParameter -ErrorAction Stop
                     $Instance = New-SqlTestAzureInstance @parameters
                 }
             }
