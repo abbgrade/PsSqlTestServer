@@ -23,8 +23,9 @@ Checks whether psdocker is installed and the Docker service is running.
 
 ### EXAMPLE 1
 ```
-Test-SqlTestDocker
+Test-SqlTestDocker -Verbose
 Checks whether a Docker-backed SQL Server can be created.
+Verbose output identifies the psdocker module and Docker client and server versions.
 Illustrative output: $true when Docker is available and running and $false otherwise.
 ```
 

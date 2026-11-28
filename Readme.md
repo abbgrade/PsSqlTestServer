@@ -8,6 +8,180 @@ For details, visit the [GitHub Pages](https://abbgrade.github.io/PsSqlTestServer
 
 See [the command reference](./docs/) for descriptions and examples.
 
+### Create a temporary SQL Server
+
+Use `New-SqlTestInstance` when the test should run on an available local
+provider. It prefers LocalDB and falls back to Docker, accepting the SQL Server
+EULA when it uses Docker:
+
+```powershell
+$instance = New-SqlTestInstance
+
+# Use $instance.ConnectionString with SQL client libraries or tools.
+
+$instance | Remove-SqlTestInstance
+```
+
+Use provider-specific commands when you need to control the backend:
+
+```powershell
+# LocalDB
+$instance = New-SqlTestLocalInstance
+$instance | Remove-SqlTestLocalInstance
+
+# Docker
+$instance = New-SqlTestDockerInstance `
+    -DockerContainerName 'sql-test' `
+    -Port 58955 `
+    -AcceptEula
+$instance | Remove-SqlTestDockerInstance
+
+# Azure SQL
+Connect-AzAccount
+$instance = New-SqlTestAzureInstance -FirewallRule justme
+$instance | Remove-SqlTestAzureInstance
+```
+
+LocalDB also supports a direct connection with `-Connected`. Docker requires
+Docker, `psdocker`, and SQL Server EULA acceptance. Azure SQL requires the
+authenticated Az modules and permission to create resources. If the Azure
+resource group does not exist, pass `-Location` to `New-SqlTestAzureInstance`.
+Azure resources may incur charges; removing the server leaves its resource group.
+
+### Check provider availability
+
+Use the provider-specific test commands before provisioning resources:
+
+```powershell
+Test-SqlTestLocalDb -Verbose
+Test-SqlTestDocker -Verbose
+Test-SqlTestAzure -Verbose
+```
+
+### Create and remove a temporary database
+
+Open a connection to a local instance, create an isolated database, and clean
+it up together with the instance:
+
+```powershell
+$instance = $null
+$instanceConnection = $null
+$database = $null
+
+try {
+    $instance = New-SqlTestInstance -ErrorAction Stop
+    $instanceConnection = $instance | Connect-TSqlInstance -ErrorAction Stop
+    $database = New-SqlTestDatabase `
+        -Instance $instance `
+        -InstanceConnection $instanceConnection `
+        -ErrorAction Stop
+
+    # Use $database.ConnectionString in your test.
+}
+finally {
+    try {
+        if ($database) {
+            $database | Remove-SqlTestDatabase -ErrorAction Stop
+        }
+    }
+    finally {
+        try {
+            if ($instanceConnection) {
+                Disconnect-TSqlInstance -Connection $instanceConnection -ErrorAction Stop
+            }
+        }
+        finally {
+            if ($instance) {
+                $instance | Remove-SqlTestInstance -ErrorAction Stop
+            }
+        }
+    }
+}
+```
+
+The cleanup uses the returned objects. If creation fails after provisioning a
+resource but before returning it, that resource may require manual cleanup.
+
+For an existing Azure SQL Server in the default `PsSqlTestServer` resource
+group, retrieve the server first. If there are multiple servers, the command
+selects the first:
+
+```powershell
+Connect-AzAccount
+$instance = Get-SqlTestAzureInstance
+$database = New-SqlTestAzureDatabase -Server $instance
+$database | Remove-SqlTestAzureDatabase
+```
+
+This removes the database, not the existing server.
+
+To create a temporary Azure SQL Server and database in one operation, pass a
+subscription instead:
+
+```powershell
+$database = New-SqlTestAzureDatabase -Subscription 'My Azure subscription'
+$database | Remove-SqlTestAzureDatabase
+```
+
+When `RemoveServer` is included on the returned Azure database, removing the
+database also removes the server created for it.
+
+### Azure test subscription
+
+[`Get-SqlTestAzureSubscription`](./docs/Get-SqlTestAzureSubscription.md)
+resolves a subscription name or ID without changing the Azure context or
+creating resources. It uses the first configured source in this order:
+
+1. The `-Subscription` argument or settings file in the specified `-Directory`.
+2. The `PSSQLTESTSERVER_AZURE_SUBSCRIPTION` environment variable.
+3. `.PsSqlTestServer.settings.json` in the current working directory.
+4. That file in the calling script's directory, if called from a script.
+5. That file in `$HOME`.
+6. The current Az context's subscription ID.
+
+`-Subscription` and `-Directory` are mutually exclusive.
+
+Create a settings file in the current directory with
+[`New-SqlTestSettings`](./docs/New-SqlTestSettings.md):
+
+```powershell
+New-SqlTestSettings -AzureSubscription 'My Azure subscription'
+```
+
+The command accepts `-Directory` to select a different directory and always
+uses the file name `.PsSqlTestServer.settings.json`. It does not overwrite an
+existing file. The file can also be configured manually:
+
+```json
+{
+    "AzureSubscription": "My Azure subscription"
+}
+```
+
+The resolver converts `AzureSubscription` to a single string without validation.
+Missing or null values become an empty string; arrays are converted using
+PowerShell's string conversion. Use a non-empty subscription name or ID when
+passing the result to Azure commands. Settings-file reads interpret paths as
+wildcard paths.
+
+Reading or parsing settings errors are reported without falling back; partial
+content can still produce output after a non-terminating read error. Malformed
+JSON can produce a terminating error. If checking a default settings location
+fails, the error is reported and the search continues. Use `-ErrorAction Stop`
+to stop on non-terminating errors. A context returned with a non-terminating Az
+error may still supply an ID. An explicit `-Directory` without a settings file
+fails during parameter binding. Az.Accounts and an authenticated context are
+needed only for the last fallback.
+
+```powershell
+$subscription = Get-SqlTestAzureSubscription -ErrorAction Stop
+$database = New-SqlTestAzureDatabase -Subscription $subscription -ErrorAction Stop
+$database | Remove-SqlTestAzureDatabase
+```
+
+The resolver does not change the context, but the database creation command
+selects the supplied subscription and creates Azure resources.
+
 ## Changelog
 
 See the [changelog](./CHANGELOG.md) file.
@@ -68,13 +242,19 @@ versions were tested:
   }
   ```
 
-  The `PSSQLTESTSERVER_AZURE_SUBSCRIPTION` environment variable takes precedence
-  over this file. If neither is configured, tests use `Visual Studio`. For example:
+  Azure integration tests use `Get-SqlTestAzureSubscription`. The
+  `PSSQLTESTSERVER_AZURE_SUBSCRIPTION` environment variable takes precedence
+  over the file. If no settings are configured, tests use the current Azure
+  context rather than a fixed subscription. For example:
 
   ```powershell
   $env:PSSQLTESTSERVER_AZURE_SUBSCRIPTION = 'My Azure subscription'
   Invoke-Pester
   ```
+
+  Run tests from the repository root to discover its settings file. The
+  resolver also checks the calling script's directory and `$HOME`. Integration
+  tests require exactly one non-empty subscription; errors stop test setup.
 
 - Azure integration tests create SQL servers. Set `PSSQLTESTSERVER_AZURE_LOCATION`
   to a region where your subscription can create SQL servers (for example,

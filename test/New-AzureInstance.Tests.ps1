@@ -196,7 +196,6 @@ Describe New-AzureInstance -Tag Azure {
     Context IntegrationTests -Tag IntegrationTest {
 
         BeforeAll {
-            . $PSScriptRoot\Helper\Get-TestAzureSubscription.ps1
             . $PSScriptRoot\Helper\Get-TestAzureInstanceParameter.ps1
         }
 
@@ -211,7 +210,7 @@ Describe New-AzureInstance -Tag Azure {
             if ( -Not ( Test-SqlTestAzure ) ) {
                 Set-ItResult -Skipped -Because 'Azure modules or an authenticated context are unavailable'
             }
-            $parameters = Get-TestAzureInstanceParameter
+            $parameters = Get-TestAzureInstanceParameter -ErrorAction Stop
 
             # Act
             $Instance = New-SqlTestAzureInstance @parameters -ErrorAction Stop
