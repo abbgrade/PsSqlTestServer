@@ -7,8 +7,9 @@ function New-AzureDatabase {
 
     .DESCRIPTION
     Creates a database for temporary use on an existing Azure SQL Server. Requires Az modules and an authenticated
-    Azure context. When creating a server with -Subscription, the returned database has a RemoveServer property
-    that allows Remove-SqlTestAzureDatabase to remove the server as well.
+    Azure context. Use -CreateServer to create a server as well; its subscription is resolved from the test
+    subscription settings or the current Azure context when -Subscription is omitted. When creating a server,
+    the returned database has a RemoveServer property that allows Remove-SqlTestAzureDatabase to remove the server too.
 
     .EXAMPLE
     PS> Connect-AzAccount
@@ -31,7 +32,7 @@ function New-AzureDatabase {
 
     #>
 
-    [CmdletBinding(SupportsShouldProcess)]
+    [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'UseServer')]
     param(
         # Specifies the Azure SQL Server.
         [Parameter( Mandatory, ParameterSetName='UseServer' )]
@@ -41,14 +42,22 @@ function New-AzureDatabase {
         $Server,
 
         # Specifies the Azure Subscription name.
-        [Parameter( Mandatory, ParameterSetName='NewServer' )]
+        [Parameter(ParameterSetName = 'NewServer')]
         [ValidateNotNullOrEmpty()]
-        [string] $Subscription
+        [string] $Subscription,
+
+        # Selects server creation when no subscription is specified.
+        [Parameter(ParameterSetName = 'NewServer')]
+        [switch] $CreateServer
     )
 
     switch ( $PSCmdlet.ParameterSetName ) {
         NewServer {
-            $Server = New-AzureInstance -Subscription:$Subscription -WhatIf:$WhatIfPreference
+            $newServerParameters = @{ WhatIf = $WhatIfPreference }
+            if ( $Subscription ) {
+                $newServerParameters.Subscription = $Subscription
+            }
+            $Server = New-AzureInstance @newServerParameters
             if ( -not $Server ) {
                 return
             }

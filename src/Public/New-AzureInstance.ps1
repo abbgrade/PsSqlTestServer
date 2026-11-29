@@ -8,7 +8,8 @@ function New-AzureInstance {
     .DESCRIPTION
     Creates a server in the PsSqlTestServer resource group and returns an object with connection metadata.
     If no location is specified, the existing resource group's location is used. A location is required when
-    the resource group does not exist. Requires Az modules, an authenticated Azure context, and permission to
+    the resource group does not exist. When Subscription is omitted, resolves it from the test subscription
+    settings or the current Azure context. Requires Az modules, an authenticated Azure context, and permission to
     create Azure SQL resources.
 
     .EXAMPLE
@@ -55,16 +56,19 @@ function New-AzureInstance {
         return
     }
 
-    if ( $Subscription ) {
-        Write-Verbose "Selecting Azure subscription '$Subscription'."
-        $azureContext = Set-AzContext -Subscription $Subscription
-        if ( -not $azureContext ) {
+    $subscriptionToUse = $Subscription
+    if ( -not $subscriptionToUse ) {
+        $subscriptionToUse = Get-AzureSubscription
+        if ( -not $subscriptionToUse ) {
+            Write-Error -Message 'No Azure test subscription could be resolved.'
             return
         }
     }
-    else {
-        Write-Verbose 'Using the current Azure context.'
-        $azureContext = Get-AzContext
+
+    Write-Verbose "Selecting Azure subscription '$subscriptionToUse'."
+    $azureContext = Set-AzContext -Subscription $subscriptionToUse
+    if ( -not $azureContext ) {
+        return
     }
 
     Write-Verbose "Azure subscription: '$($azureContext.Subscription.Name)' ($($azureContext.Subscription.Id)); tenant: '$($azureContext.Tenant.Id)'."

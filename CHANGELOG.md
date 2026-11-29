@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-29
+
+### Changed
+
+- `Get-SqlTestAzureInstance` now uses the configured test subscription by default, falling back to the current Azure context.
+- `New-SqlTestAzureInstance` and new-server creation with `New-SqlTestAzureDatabase -CreateServer` use the configured test subscription when none is specified.
+- Added verbose diagnostics identifying the source used by `Get-SqlTestAzureSubscription`.
+
 ## [1.9.0] - 2026-11-10
 
 ### Added
@@ -19,9 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Azure integration tests use the shared subscription resolver and fall back to the current Azure context.
-
-### Changed
-
 - Clarified the optional dependencies and tested versions for the Azure SQL, Docker, and LocalDB backends in the README.
 
 ## [1.8.0] - 2026-11-08

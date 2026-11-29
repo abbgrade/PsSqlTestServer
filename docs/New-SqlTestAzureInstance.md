@@ -22,6 +22,8 @@ Creates a server in the PsSqlTestServer resource group and returns an object wit
 If no location is specified, the existing resource group's location is used.
 A location is required when
 the resource group does not exist.
+When Subscription is omitted, resolves it from the test subscription
+settings or the current Azure context.
 Requires Az modules, an authenticated Azure context, and permission to
 create Azure SQL resources.
 

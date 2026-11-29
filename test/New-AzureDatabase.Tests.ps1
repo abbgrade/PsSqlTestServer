@@ -11,6 +11,60 @@ Describe New-AzureDatabase -Tag Azure {
     }
 
     Context UnitTests -Tag UnitTest {
+        It 'creates a server using the configured subscription when requested' {
+            # Arrange
+            Mock New-AzureInstance {
+                [pscustomobject]@{
+                    ServerName = 'test-server'
+                    ResourceGroupName = 'PsSqlTestServer'
+                    FullyQualifiedDomainName = 'server.example.com'
+                }
+            } -ModuleName PsSqlTestServer
+            Mock New-AzSqlDatabase { [pscustomobject]@{ DatabaseName = 'test-database' } } -ModuleName PsSqlTestServer
+
+            # Act
+            $database = New-SqlTestAzureDatabase -CreateServer
+
+            # Assert
+            $database.RemoveServer | Should -BeTrue
+            Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                -not $Subscription
+            }
+        }
+
+        It 'forwards an explicitly specified subscription when creating a server' {
+            # Arrange
+            Mock New-AzureInstance {
+                [pscustomobject]@{
+                    ServerName = 'test-server'
+                    ResourceGroupName = 'PsSqlTestServer'
+                    FullyQualifiedDomainName = 'server.example.com'
+                }
+            } -ModuleName PsSqlTestServer
+            Mock New-AzSqlDatabase { [pscustomobject]@{ DatabaseName = 'test-database' } } -ModuleName PsSqlTestServer
+
+            # Act
+            $database = New-SqlTestAzureDatabase -Subscription 'explicit-subscription'
+
+            # Assert
+            $database.RemoveServer | Should -BeTrue
+            Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Subscription -eq 'explicit-subscription'
+            }
+        }
+
+        It 'still requires an explicit server creation choice when no parameters are supplied' {
+            # Arrange
+            Mock New-AzSqlDatabase {} -ModuleName PsSqlTestServer
+
+            # Act
+            $action = { New-SqlTestAzureDatabase }
+
+            # Assert
+            $action | Should -Throw
+            Should -Invoke New-AzSqlDatabase -ModuleName PsSqlTestServer -Times 0
+        }
+
         It 'returns a connection string with the database catalog' {
             # Arrange
             Mock New-AzSqlDatabase {
@@ -50,6 +104,7 @@ Describe New-AzureDatabase -Tag Azure {
             # Assert
             $database | Should -BeNullOrEmpty
             $errors.Count | Should -Be 1
+            $errors[0].ToString() | Should -BeLike '*Database creation failed*'
         }
 
         It 'passes WhatIf to Azure SQL database creation' {

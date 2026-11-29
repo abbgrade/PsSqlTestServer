@@ -145,6 +145,21 @@ Describe Get-AzureSubscription {
             $result | Should -Be 'environment'
         }
 
+        It 'reports the selected source when verbose output is requested' {
+            # Arrange
+            $env:PSSQLTESTSERVER_AZURE_SUBSCRIPTION = 'environment'
+            Mock Write-Verbose {} -ModuleName PsSqlTestServer
+
+            # Act
+            $subscription = Get-SqlTestAzureSubscription
+
+            # Assert
+            $subscription | Should -Be 'environment'
+            Should -Invoke Write-Verbose -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Message -eq 'Using Azure subscription from PSSQLTESTSERVER_AZURE_SUBSCRIPTION.'
+            }
+        }
+
         It 'uses working directory settings before caller settings' {
             # Arrange
             Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":"working"}'

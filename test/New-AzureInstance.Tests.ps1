@@ -12,7 +12,17 @@ Describe New-AzureInstance -Tag Azure {
 
     Context UnitTests -Tag UnitTest {
         BeforeEach {
-            Mock Get-AzContext { @{ Account = @{ Id = 'admin@example.com' } } } -ModuleName PsSqlTestServer
+            Mock Get-AzureSubscription { 'test-subscription' } -ModuleName PsSqlTestServer
+            Mock Set-AzContext {
+                [pscustomobject]@{
+                    Account = @{ Id = 'admin@example.com' }
+                    Subscription = @{
+                        Name = 'Test subscription'
+                        Id = '00000000-0000-0000-0000-000000000001'
+                    }
+                    Tenant = @{ Id = 'tenant-id' }
+                }
+            } -ModuleName PsSqlTestServer
             Mock Get-AzADUser { $null } -ModuleName PsSqlTestServer
             Mock Get-AzResourceGroup { @{ ResourceGroupName = 'PsSqlTestServer'; Location = 'westeurope' } } -ModuleName PsSqlTestServer
             Mock New-AzResourceGroup { @{ ResourceGroupName = 'PsSqlTestServer'; Location = $Location } } -ModuleName PsSqlTestServer
@@ -41,6 +51,38 @@ Describe New-AzureInstance -Tag Azure {
             # Assert
             $instance.DataSource | Should -Be 'server.example.com'
             Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter { $Location -eq 'westeurope' }
+            Should -Invoke Get-AzureSubscription -ModuleName PsSqlTestServer -Times 1 -Exactly
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Subscription -eq 'test-subscription'
+            }
+        }
+
+        It 'uses an explicitly specified subscription without resolving the default' {
+            # Act
+            $instance = New-SqlTestAzureInstance -Subscription 'explicit-subscription' -Location 'northeurope'
+
+            # Assert
+            $instance | Should -Not -BeNullOrEmpty
+            Should -Invoke Get-AzureSubscription -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Subscription -eq 'explicit-subscription'
+            }
+        }
+
+        It 'writes an error and returns when the default subscription cannot be resolved' {
+            # Arrange
+            Mock Get-AzureSubscription { $null } -ModuleName PsSqlTestServer
+            $errors = @()
+
+            # Act
+            $instance = New-SqlTestAzureInstance -Location 'northeurope' -ErrorAction SilentlyContinue -ErrorVariable errors
+
+            # Assert
+            $instance | Should -BeNullOrEmpty
+            $errors.Count | Should -Be 1
+            $errors[0].ToString() | Should -BeLike '*No Azure test subscription could be resolved.*'
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Get-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
         It 'passes WhatIf to Azure SQL server creation' {
@@ -52,7 +94,8 @@ Describe New-AzureInstance -Tag Azure {
 
             # Assert
             $instance | Should -BeNullOrEmpty
-            Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 1
+            Should -Invoke Get-AzureSubscription -ModuleName PsSqlTestServer -Times 1
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 1
             Should -Invoke New-AzResourceGroup -ModuleName PsSqlTestServer -Times 0
             Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
                 $WhatIf -and $Confirm -eq $false
@@ -188,6 +231,7 @@ Describe New-AzureInstance -Tag Azure {
             # Assert
             $instance | Should -BeNullOrEmpty
             $errors.Count | Should -Be 1
+            $errors[0].ToString() | Should -BeLike '*Provisioning failed*'
             Should -Invoke New-AzSqlServerFirewallRule -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 

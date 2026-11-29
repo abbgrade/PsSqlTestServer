@@ -7,13 +7,15 @@ function Get-AzureInstance {
 
     .DESCRIPTION
     Retrieves Azure SQL Servers in the selected subscription and resource group and returns the first server
-    with DataSource, ConnectTimeout, and ConnectionString properties. Requires Az modules and an authenticated
+    with DataSource, ConnectTimeout, and ConnectionString properties. When Subscription is omitted, resolves it
+    from the test subscription settings or the current Azure context. Requires Az modules and an authenticated
     Azure context.
 
     .EXAMPLE
     PS> Connect-AzAccount
     PS> Get-SqlTestAzureInstance
-    Retrieves the first SQL Server from the default PsSqlTestServer resource group in the current subscription.
+    Retrieves the first SQL Server from the default PsSqlTestServer resource group in the configured test subscription,
+    or the current subscription when no test subscription is configured.
     Captured output (server name redacted):
 
     ResourceGroupName        : PsSqlTestServer
@@ -39,32 +41,34 @@ function Get-AzureInstance {
         [string] $ResourceGroupName = 'PsSqlTestServer'
     )
 
-    if ( $Subscription ) {
-        $subscriptionId = [guid]::Empty
-        if ( [guid]::TryParse($Subscription, [ref]$subscriptionId) ) {
-            $subscriptionDetails = Get-AzSubscription -SubscriptionId $subscriptionId
-        }
-        else {
-            $subscriptionDetails = Get-AzSubscription -SubscriptionName $Subscription
-        }
-
-        if ( -Not $subscriptionDetails ) {
-            Write-Error -Message "Azure subscription '$Subscription' was not found or is not accessible to the current account."
+    $subscriptionToUse = $Subscription
+    if ( -not $subscriptionToUse ) {
+        $subscriptionToUse = Get-AzureSubscription
+        if ( -not $subscriptionToUse ) {
+            Write-Error -Message 'No Azure test subscription could be resolved.'
             return
         }
-        if ( $subscriptionDetails.Count -gt 1 ) {
-            Write-Error -Message "Multiple Azure subscriptions named '$Subscription' were found. Specify the subscription ID instead."
-            return
-        }
+    }
 
-        Write-Verbose "Setting Azure context to subscription '$($subscriptionDetails[0].Name)' ($($subscriptionDetails[0].Id))."
-        $azureContext = Set-AzContext -Subscription $subscriptionDetails[0].Id
+    $subscriptionId = [guid]::Empty
+    if ( [guid]::TryParse($subscriptionToUse, [ref]$subscriptionId) ) {
+        $subscriptionDetails = Get-AzSubscription -SubscriptionId $subscriptionId
     }
     else {
-        Write-Verbose 'Using the current Azure context.'
-        $azureContext = Get-AzContext
+        $subscriptionDetails = Get-AzSubscription -SubscriptionName $subscriptionToUse
     }
 
+    if ( -Not $subscriptionDetails ) {
+        Write-Error -Message "Azure subscription '$subscriptionToUse' was not found or is not accessible to the current account."
+        return
+    }
+    if ( $subscriptionDetails.Count -gt 1 ) {
+        Write-Error -Message "Multiple Azure subscriptions named '$subscriptionToUse' were found. Specify the subscription ID instead."
+        return
+    }
+
+    Write-Verbose "Setting Azure context to subscription '$($subscriptionDetails[0].Name)' ($($subscriptionDetails[0].Id))."
+    $azureContext = Set-AzContext -Subscription $subscriptionDetails[0].Id
     if ( $azureContext.Subscription ) {
         Write-Verbose "Using Azure subscription '$($azureContext.Subscription.Name)' ($($azureContext.Subscription.Id))."
     }
