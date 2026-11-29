@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-11-29
+
 ### Changed
 
 - `New-SqlTestInstance` supports backend selection and exclusions, with explicit opt-in for Azure; `Remove-SqlTestInstance` removes Azure servers marked with `RemoveServer`.
