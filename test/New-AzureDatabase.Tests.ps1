@@ -104,6 +104,7 @@ Describe New-AzureDatabase -Tag Azure {
             # Assert
             $database | Should -BeNullOrEmpty
             $errors.Count | Should -Be 1
+            $errors[0].ToString() | Should -BeLike '*Database creation failed*'
         }
 
         It 'passes WhatIf to Azure SQL database creation' {

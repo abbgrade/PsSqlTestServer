@@ -231,6 +231,7 @@ Describe New-AzureInstance -Tag Azure {
             # Assert
             $instance | Should -BeNullOrEmpty
             $errors.Count | Should -Be 1
+            $errors[0].ToString() | Should -BeLike '*Provisioning failed*'
             Should -Invoke New-AzSqlServerFirewallRule -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
