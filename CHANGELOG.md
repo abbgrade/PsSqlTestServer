@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-29
+
 ### Changed
 
 - `Get-SqlTestAzureInstance` now uses the configured test subscription by default, falling back to the current Azure context.
