@@ -145,6 +145,20 @@ Describe Get-AzureSubscription {
             $result | Should -Be 'environment'
         }
 
+        It 'reports the selected source when verbose output is requested' {
+            # Arrange
+            $env:PSSQLTESTSERVER_AZURE_SUBSCRIPTION = 'environment'
+
+            # Act
+            $output = @(Get-SqlTestAzureSubscription -Verbose 4>&1)
+            $verboseOutput = $output | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }
+            $subscription = $output | Where-Object { $_ -isnot [System.Management.Automation.VerboseRecord] }
+
+            # Assert
+            $verboseOutput.Message | Should -Contain 'Using Azure subscription from PSSQLTESTSERVER_AZURE_SUBSCRIPTION.'
+            $subscription | Should -Be 'environment'
+        }
+
         It 'uses working directory settings before caller settings' {
             # Arrange
             Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":"working"}'

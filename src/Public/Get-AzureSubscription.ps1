@@ -40,6 +40,7 @@ function Get-AzureSubscription {
     $settingsPath = $null
     switch ( $PSCmdlet.ParameterSetName ) {
         Subscription {
+            Write-Verbose 'Using the explicitly specified Azure subscription.'
             return $Subscription
         }
         Directory {
@@ -48,6 +49,7 @@ function Get-AzureSubscription {
         Automatic {
             $environmentSubscription = [Environment]::GetEnvironmentVariable('PSSQLTESTSERVER_AZURE_SUBSCRIPTION')
             if ( $environmentSubscription ) {
+                Write-Verbose 'Using Azure subscription from PSSQLTESTSERVER_AZURE_SUBSCRIPTION.'
                 return $environmentSubscription
             }
 
@@ -63,11 +65,13 @@ function Get-AzureSubscription {
     }
 
     if ( $settingsPath ) {
+        Write-Verbose "Using Azure subscription from settings file '$settingsPath'."
         return [string] (Get-Content -Path $settingsPath -Raw | ConvertFrom-Json).AzureSubscription
     }
 
     $context = Get-AzContext
     if ( $context -and $context.Subscription.Id ) {
+        Write-Verbose 'Using Azure subscription from the current Az context.'
         return [string] $context.Subscription.Id
     }
     Write-Error -Message 'No Azure test subscription could be resolved. Configure one or connect to Azure with a subscription.'

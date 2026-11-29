@@ -12,7 +12,7 @@ Creates a new Azure SQL Database and returns the connection parameters.
 
 ## SYNTAX
 
-### UseServer
+### UseServer (Default)
 ```
 New-SqlTestAzureDatabase -Server <Object> [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
  [<CommonParameters>]
@@ -20,16 +20,18 @@ New-SqlTestAzureDatabase -Server <Object> [-ProgressAction <ActionPreference>] [
 
 ### NewServer
 ```
-New-SqlTestAzureDatabase -Subscription <String> [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
- [<CommonParameters>]
+New-SqlTestAzureDatabase [-Subscription <String>] [-CreateServer] [-ProgressAction <ActionPreference>]
+ [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
 Creates a database for temporary use on an existing Azure SQL Server.
 Requires Az modules and an authenticated
 Azure context.
-When creating a server with -Subscription, the returned database has a RemoveServer property
-that allows Remove-SqlTestAzureDatabase to remove the server as well.
+Use -CreateServer to create a server as well; its subscription is resolved from the test
+subscription settings or the current Azure context when -Subscription is omitted.
+When creating a server,
+the returned database has a RemoveServer property that allows Remove-SqlTestAzureDatabase to remove the server too.
 
 ## EXAMPLES
 
@@ -77,9 +79,24 @@ Type: String
 Parameter Sets: NewServer
 Aliases:
 
-Required: True
+Required: False
 Position: Named
 Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -CreateServer
+Selects server creation when no subscription is specified.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: NewServer
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

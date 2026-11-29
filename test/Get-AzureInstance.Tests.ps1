@@ -57,7 +57,14 @@ Describe Get-AzureInstance -Tag Azure {
 
         It 'returns the expected connection metadata' {
             # Arrange
-            Mock Get-AzContext {
+            Mock Get-AzureSubscription { 'configured-subscription' } -ModuleName PsSqlTestServer
+            Mock Get-AzSubscription {
+                [pscustomobject]@{
+                    Name = 'Test subscription'
+                    Id = '00000000-0000-0000-0000-000000000001'
+                }
+            } -ModuleName PsSqlTestServer
+            Mock Set-AzContext {
                 @{
                     Subscription = @{
                         Name = 'Test subscription'
@@ -81,11 +88,42 @@ Describe Get-AzureInstance -Tag Azure {
             $instance.DataSource | Should -Be 'server.example.com'
             $instance.ConnectTimeout | Should -Be 30
             $instance.ConnectionString | Should -Be 'Data Source=server.example.com;Connect Timeout=30;Authentication=Active Directory Integrated'
+            Should -Invoke Get-AzureSubscription -ModuleName PsSqlTestServer -Times 1 -Exactly
+            Should -Invoke Get-AzSubscription -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $SubscriptionName -eq 'configured-subscription'
+            }
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Subscription -eq '00000000-0000-0000-0000-000000000001'
+            }
+        }
+
+        It 'writes an error and returns when the default subscription cannot be resolved' {
+            # Arrange
+            Mock Get-AzureSubscription { $null } -ModuleName PsSqlTestServer
+            Mock Get-AzSubscription { throw 'Subscription lookup must not run.' } -ModuleName PsSqlTestServer
+            Mock Set-AzContext { throw 'Context change must not run.' } -ModuleName PsSqlTestServer
+            Mock Get-AzResourceGroup { throw 'Resource group lookup must not run.' } -ModuleName PsSqlTestServer
+            $errors = @()
+
+            # Act
+            $instance = Get-SqlTestAzureInstance -ErrorAction SilentlyContinue -ErrorVariable errors
+
+            # Assert
+            $instance | Should -BeNullOrEmpty
+            $errors.Count | Should -Be 1
+            $errors[0].ToString() | Should -BeLike '*No Azure test subscription could be resolved.*'
+            Should -Invoke Get-AzSubscription -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Get-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Get-AzureSubscription -ModuleName PsSqlTestServer -Times 1 -Exactly
         }
 
         It 'writes a non-terminating error when requested subscription is unavailable' {
             # Arrange
+            Mock Get-AzureSubscription { throw 'Resolver must not run for an explicit subscription.' } -ModuleName PsSqlTestServer
             Mock Get-AzSubscription { $null } -ModuleName PsSqlTestServer
+            Mock Set-AzContext { throw 'Context change must not run.' } -ModuleName PsSqlTestServer
+            Mock Get-AzResourceGroup { throw 'Resource group lookup must not run.' } -ModuleName PsSqlTestServer
             $errors = @()
 
             # Act
@@ -98,17 +136,24 @@ Describe Get-AzureInstance -Tag Azure {
             Should -Invoke Get-AzSubscription -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
                 $SubscriptionName -eq 'Missing subscription'
             }
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Get-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Get-AzureSubscription -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
         It 'terminates when caller requests terminating errors' {
             # Arrange
             Mock Get-AzSubscription { $null } -ModuleName PsSqlTestServer
+            Mock Set-AzContext { throw 'Context change must not run.' } -ModuleName PsSqlTestServer
+            Mock Get-AzResourceGroup { throw 'Resource group lookup must not run.' } -ModuleName PsSqlTestServer
 
             # Act
-            $Action = { Get-SqlTestAzureInstance -Subscription 'Missing subscription' -ErrorAction Stop }
+            $action = { Get-SqlTestAzureInstance -Subscription 'Missing subscription' -ErrorAction Stop }
 
             # Assert
-            $Action | Should -Throw "*Azure subscription 'Missing subscription' was not found or is not accessible to the current account.*"
+            $action | Should -Throw "*Azure subscription 'Missing subscription' was not found or is not accessible to the current account.*"
+            Should -Invoke Set-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Get-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
     }
 
@@ -119,8 +164,8 @@ Describe Get-AzureInstance -Tag Azure {
         }
 
         AfterEach {
-            if ( $CreatedInstance ) {
-                $CreatedInstance | Remove-SqlTestAzureInstance
+            if ( $createdInstance ) {
+                $createdInstance | Remove-SqlTestAzureInstance
             }
         }
 
@@ -130,15 +175,15 @@ Describe Get-AzureInstance -Tag Azure {
                 Set-ItResult -Skipped -Because 'Azure modules or an authenticated context are unavailable'
             }
             $parameters = Get-TestAzureInstanceParameter -ErrorAction Stop
-            $CreatedInstance = New-SqlTestAzureInstance @parameters
+            $createdInstance = New-SqlTestAzureInstance @parameters
 
             # Act
-            $Instance = Get-SqlTestAzureInstance -Subscription $parameters.Subscription
+            $instance = Get-SqlTestAzureInstance -Subscription $parameters.Subscription
 
             # Assert
-            $Instance | Should -Not -BeNullOrEmpty
-            $Instance.ConnectionString | Should -Not -BeNullOrEmpty
-            $Instance.DataSource | Should -Not -BeNullOrEmpty
+            $instance | Should -Not -BeNullOrEmpty
+            $instance.ConnectionString | Should -Not -BeNullOrEmpty
+            $instance.DataSource | Should -Not -BeNullOrEmpty
         }
     }
 

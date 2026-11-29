@@ -20,6 +20,8 @@ Get-SqlTestAzureInstance [[-Subscription] <String>] [[-ResourceGroupName] <Strin
 ## DESCRIPTION
 Retrieves Azure SQL Servers in the selected subscription and resource group and returns the first server
 with DataSource, ConnectTimeout, and ConnectionString properties.
+When Subscription is omitted, resolves it
+from the test subscription settings or the current Azure context.
 Requires Az modules and an authenticated
 Azure context.
 
@@ -29,7 +31,8 @@ Azure context.
 ```
 Connect-AzAccount
 PS> Get-SqlTestAzureInstance
-Retrieves the first SQL Server from the default PsSqlTestServer resource group in the current subscription.
+Retrieves the first SQL Server from the default PsSqlTestServer resource group in the configured test subscription,
+or the current subscription when no test subscription is configured.
 Captured output (server name redacted):
 ```
 

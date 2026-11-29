@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `Get-SqlTestAzureInstance` now uses the configured test subscription by default, falling back to the current Azure context.
+- `New-SqlTestAzureInstance` and new-server creation with `New-SqlTestAzureDatabase -CreateServer` use the configured test subscription when none is specified.
+- Added verbose diagnostics identifying the source used by `Get-SqlTestAzureSubscription`.
+
 ## [1.9.0] - 2026-11-10
 
 ### Added

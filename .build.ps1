@@ -24,7 +24,10 @@ param(
 	# Version suffix to prereleases
 	[int] $BuildNumber,
 
-    [switch] $AllowPrerelease
+    [switch] $AllowPrerelease,
+
+    # Branch used to download PsBuildTasks files.
+    [string] $PsBuildTasksBranch = 'main'
 )
 
 $ModuleName = 'PsSqlTestServer'
