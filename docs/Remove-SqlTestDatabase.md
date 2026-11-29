@@ -13,12 +13,17 @@ Removes a database.
 ## SYNTAX
 
 ```
-Remove-SqlTestDatabase [-Name] <String> [-InstanceConnection] <SqlConnection>
+Remove-SqlTestDatabase [-Name] <String> [[-InstanceConnection] <SqlConnection>]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Removes a database using the instance connection stored on a database object returned by New-SqlTestDatabase.
+Removes a database returned by New-SqlTestDatabase.
+Local databases require the instance connection;
+Azure databases use their server and resource group metadata.
+An owned database connection is closed
+before removal, but the separate instance connection remains open.
+Azure server resources are not removed.
 
 ## EXAMPLES
 
@@ -53,14 +58,14 @@ Accept wildcard characters: False
 ```
 
 ### -InstanceConnection
-Specifies the open connection to the SQL Server instance.
+Specifies the open instance connection required for local databases.
 
 ```yaml
 Type: SqlConnection
 Parameter Sets: (All)
 Aliases:
 
-Required: True
+Required: False
 Position: 2
 Default value: None
 Accept pipeline input: True (ByPropertyName)

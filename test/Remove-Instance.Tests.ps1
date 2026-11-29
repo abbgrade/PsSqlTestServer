@@ -23,6 +23,86 @@ Describe Remove-Instance {
                 $WhatIf
             }
         }
+
+        It 'removes a fixture-created Azure server without removing its resource group' {
+            # Arrange
+            Mock Remove-AzureInstance {} -ModuleName PsSqlTestServer
+            $instance = [pscustomobject]@{
+                Backend = 'Azure'
+                RemoveServer = $true
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+            }
+
+            # Act
+            $instance | Remove-SqlTestInstance
+
+            # Assert
+            Should -Invoke Remove-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $ServerName -eq 'test-server' -and $ResourceGroupName -eq 'test-group'
+            }
+        }
+
+        It 'rejects Azure servers without a valid fixture marker' -TestCases @(
+            @{ Backend = 'Azure'; Marker = $false }
+            @{ Backend = 'Azure'; Marker = 'true' }
+            @{ Backend = $null; Marker = $null }
+        ) {
+            # Arrange
+            Mock Remove-AzureInstance {} -ModuleName PsSqlTestServer
+            $instance = [pscustomobject]@{
+                Backend = $Backend
+                RemoveServer = $Marker
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+            }
+
+            # Act
+            $action = { $instance | Remove-SqlTestInstance -ErrorAction Stop }
+
+            # Assert
+            $action | Should -Throw '*not created by this fixture flow*'
+            Should -Invoke Remove-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'forwards WhatIf for a fixture-created Azure server' {
+            # Arrange
+            Mock Remove-AzureInstance {} -ModuleName PsSqlTestServer
+            $instance = [pscustomobject]@{
+                Backend = 'Azure'
+                RemoveServer = $true
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+            }
+
+            # Act
+            $instance | Remove-SqlTestInstance -WhatIf
+
+            # Assert
+            Should -Invoke Remove-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $WhatIf
+            }
+        }
+
+        It 'removes local and Azure instances from the same pipeline' {
+            # Arrange
+            Mock Remove-LocalInstance {} -ModuleName PsSqlTestServer
+            Mock Remove-AzureInstance {} -ModuleName PsSqlTestServer
+            $local = [pscustomobject]@{ IsLocalDb = $true; Name = 'test-local' }
+            $azure = [pscustomobject]@{
+                Backend = 'Azure'
+                RemoveServer = $true
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+            }
+
+            # Act
+            $local, $azure | Remove-SqlTestInstance
+
+            # Assert
+            Should -Invoke Remove-LocalInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
+            Should -Invoke Remove-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
+        }
     }
 
     Context IntegrationTests -Tag IntegrationTest {

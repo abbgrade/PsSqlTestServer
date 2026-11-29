@@ -13,15 +13,21 @@ Creates a new database and returns the connection parameters.
 ## SYNTAX
 
 ```
-New-SqlTestDatabase [-Instance] <PSObject> [-InstanceConnection] <SqlConnection> [[-Name] <String>]
- [-Connected] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
+New-SqlTestDatabase [-Instance] <PSObject> [[-InstanceConnection] <SqlConnection>] [[-Name] <String>]
+ [-Connected] [-AllowBillableResources] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
+ [<CommonParameters>]
 ```
 
 ## DESCRIPTION
 Creates a database for temporary use on an existing SQL Server instance.
-The returned object includes the
-instance connection for later database removal.
+Local databases require an instance
+connection, which is returned for later removal.
+Azure databases require -AllowBillableResources and use the
+current Az context.
 Use -Connected to also open and return a database connection.
+If an Azure operation fails, resources may remain and incur charges.
+Check the subscription for resources created
+by this command and remove them when they are no longer needed.
 
 ## EXAMPLES
 
@@ -46,6 +52,18 @@ PS\> Disconnect-TSqlInstance -Connection $instanceConnection
 PS\> $instance | Remove-SqlTestInstance
 Removes the database, closes the instance connection, and removes the server instance.
 
+### EXAMPLE 2
+```
+Connect-AzAccount
+PS> $instance = Get-SqlTestAzureInstance
+PS> $database = New-SqlTestDatabase -Instance $instance -AllowBillableResources -Connected
+Creates a billable Azure SQL database on an existing server with an open connection. Requires the Az modules,
+a configured subscription, permission to create databases, and network access to the Azure SQL Server.
+Illustrative output: $database contains the database metadata and an open Connection.
+PS> $database | Remove-SqlTestDatabase
+Closes the database connection and removes the database; the existing server and resource group remain.
+```
+
 ## PARAMETERS
 
 ### -Instance
@@ -64,14 +82,14 @@ Accept wildcard characters: False
 ```
 
 ### -InstanceConnection
-Specifies an open SQL connection to the instance.
+Specifies the open SQL instance connection required for local databases.
 
 ```yaml
 Type: SqlConnection
 Parameter Sets: (All)
 Aliases: Connection
 
-Required: True
+Required: False
 Position: 2
 Default value: None
 Accept pipeline input: True (ByPropertyName)
@@ -95,6 +113,21 @@ Accept wildcard characters: False
 
 ### -Connected
 Specifies whether a SqlClient connection should be created.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -AllowBillableResources
+Allows the creation of billable Azure SQL databases.
 
 ```yaml
 Type: SwitchParameter

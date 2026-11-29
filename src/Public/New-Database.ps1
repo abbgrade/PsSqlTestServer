@@ -6,8 +6,11 @@ function New-Database {
     Creates a new database and returns the connection parameters.
 
     .DESCRIPTION
-    Creates a database for temporary use on an existing SQL Server instance. The returned object includes the
-    instance connection for later database removal. Use -Connected to also open and return a database connection.
+    Creates a database for temporary use on an existing SQL Server instance. Local databases require an instance
+    connection, which is returned for later removal. Azure databases require -AllowBillableResources and use the
+    current Az context. Use -Connected to also open and return a database connection.
+    If an Azure operation fails, resources may remain and incur charges. Check the subscription for resources created
+    by this command and remove them when they are no longer needed.
 
     .EXAMPLE
     PS> $instance = New-SqlTestInstance
@@ -28,6 +31,16 @@ function New-Database {
     PS> $instance | Remove-SqlTestInstance
     Removes the database, closes the instance connection, and removes the server instance.
 
+    .EXAMPLE
+    PS> Connect-AzAccount
+    PS> $instance = Get-SqlTestAzureInstance
+    PS> $database = New-SqlTestDatabase -Instance $instance -AllowBillableResources -Connected
+    Creates a billable Azure SQL database on an existing server with an open connection. Requires the Az modules,
+    a configured subscription, permission to create databases, and network access to the Azure SQL Server.
+    Illustrative output: $database contains the database metadata and an open Connection.
+    PS> $database | Remove-SqlTestDatabase
+    Closes the database connection and removes the database; the existing server and resource group remain.
+
     .LINK
     https://abbgrade.github.io/PsSqlTestServer/docs/New-SqlTestDatabase.html
 
@@ -40,8 +53,8 @@ function New-Database {
         [ValidateNotNullOrEmpty()]
         [PsObject] $Instance,
 
-        # Specifies an open SQL connection to the instance.
-        [Parameter( Mandatory, ValueFromPipelineByPropertyName )]
+        # Specifies the open SQL instance connection required for local databases.
+        [Parameter( ValueFromPipelineByPropertyName )]
         [ValidateNotNullOrEmpty()]
         [Alias('Connection')]
         [Microsoft.Data.SqlClient.SqlConnection] $InstanceConnection,
@@ -53,36 +66,64 @@ function New-Database {
 
         # Specifies whether a SqlClient connection should be created.
         [Parameter()]
-        [switch] $Connected
+        [switch] $Connected,
+
+        # Allows the creation of billable Azure SQL databases.
+        [Parameter()]
+        [switch] $AllowBillableResources
     )
 
     process {
+        $isAzure = $Instance.Backend -eq 'Azure' -or
+        ( $Instance.ResourceGroupName -and $Instance.ServerName -and $Instance.FullyQualifiedDomainName )
+
+        if ( $isAzure ) {
+            if ( -not $AllowBillableResources ) {
+                Write-Error 'Creating an Azure SQL database requires -AllowBillableResources.'
+                return
+            }
+            if ( -not $Instance.ResourceGroupName -or -not $Instance.ServerName -or -not $Instance.FullyQualifiedDomainName ) {
+                Write-Error 'Azure database creation requires server, resource group, and fully qualified domain name metadata.'
+                return
+            }
+        }
+        elseif ( -not $InstanceConnection ) {
+            Write-Error 'InstanceConnection is required to create a local database.'
+            return
+        }
+
         if ( -not $PSCmdlet.ShouldProcess($Name, 'Create SQL database') ) {
             return
         }
 
-        $Database = $Instance.PsObject.Copy()
-        $Database | Add-Member InstanceName $Database.Name
-        $Database.Name = $Name
-
-        Invoke-TSqlCommand "CREATE DATABASE [$Name]" -Connection $InstanceConnection
-
-        $Database | Add-Member InitialCatalog $Name
-        $Database.ConnectionString = New-SqlConnectionString `
-            -ConnectionString $Database.ConnectionString `
-            -InitialCatalog $Database.InitialCatalog
-        $Database | Add-Member InstanceConnection $InstanceConnection
-
-        # connect instance if needed
-        if ( $Connected.IsPresent ) {
-            $DatabaseConnection = $Database | Connect-TSqlInstance
-            if ( $DatabaseConnection | Test-TSqlConnection ) {
-                $Database.Connection = $DatabaseConnection
-            } else {
-                Write-Error "Failed to connect database."
-            }
+        if ( $isAzure ) {
+            New-AzureDatabase -Server $Instance -Name $Name -Connected:$Connected -Confirm:$false
+            return
         }
+        else {
+            $Database = $Instance.PsObject.Copy()
+            $Database | Add-Member InstanceName $Database.Name
+            $Database.Name = $Name
 
-        Write-Output $Database
+            Invoke-TSqlCommand "CREATE DATABASE [$Name]" -Connection $InstanceConnection
+
+            $Database | Add-Member InitialCatalog $Name
+            $Database.ConnectionString = New-SqlConnectionString `
+                -ConnectionString $Database.ConnectionString `
+                -InitialCatalog $Database.InitialCatalog
+            $Database | Add-Member InstanceConnection $InstanceConnection
+
+            if ( $Connected.IsPresent ) {
+                $DatabaseConnection = $Database | Connect-TSqlInstance
+                if ( $DatabaseConnection | Test-TSqlConnection ) {
+                    $Database.Connection = $DatabaseConnection
+                }
+                else {
+                    Write-Error "Failed to connect database."
+                }
+            }
+
+            Write-Output $Database
+        }
     }
 }

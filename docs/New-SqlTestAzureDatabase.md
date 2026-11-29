@@ -14,14 +14,14 @@ Creates a new Azure SQL Database and returns the connection parameters.
 
 ### UseServer (Default)
 ```
-New-SqlTestAzureDatabase -Server <Object> [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
- [<CommonParameters>]
+New-SqlTestAzureDatabase -Server <Object> [-Name <String>] [-Connected] [-ProgressAction <ActionPreference>]
+ [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ### NewServer
 ```
-New-SqlTestAzureDatabase [-Subscription <String>] [-CreateServer] [-ProgressAction <ActionPreference>]
- [-WhatIf] [-Confirm] [<CommonParameters>]
+New-SqlTestAzureDatabase [-Subscription <String>] [-CreateServer] [-Name <String>] [-Connected]
+ [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -32,6 +32,10 @@ Use -CreateServer to create a server as well; its subscription is resolved from 
 subscription settings or the current Azure context when -Subscription is omitted.
 When creating a server,
 the returned database has a RemoveServer property that allows Remove-SqlTestAzureDatabase to remove the server too.
+Use -Name to choose the database name and -Connected to open and return a database connection.
+If an error occurs, Azure resources may remain and incur charges.
+Check the subscription for resources created by
+this command and remove them when they are no longer needed.
 
 ## EXAMPLES
 
@@ -92,6 +96,36 @@ Selects server creation when no subscription is specified.
 ```yaml
 Type: SwitchParameter
 Parameter Sets: NewServer
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Name
+Specifies the name of the database to create.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: ( New-Guid )
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Connected
+Specifies whether a SqlClient connection should be created.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
 Aliases:
 
 Required: False

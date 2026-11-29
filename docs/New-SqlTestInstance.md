@@ -13,13 +13,19 @@ Returns connection parameter for a SQL server.
 ## SYNTAX
 
 ```
-New-SqlTestInstance [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
+New-SqlTestInstance [[-Backend] <String>] [[-ExcludeBackend] <String[]>] [-AllowBillableResources]
+ [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Checks whether LocalDB is available and creates an instance using that provider.
-If unavailable, it uses Docker.
-Requires LocalDB or Docker and the corresponding module.
+Creates an instance using LocalDB, Docker, or Azure.
+By default, selects LocalDB and then Docker; Azure is
+considered only when -AllowBillableResources is specified.
+Use -Backend to select a provider or -ExcludeBackend
+to omit providers from automatic selection; an explicitly selected backend cannot also be excluded.
+Azure requires Az modules, an authenticated context, permissions, an existing PsSqlTestServer resource group,
+and access to https://ipv4.icanhazip.com to determine the current IPv4 address for its firewall.
+Azure resources may remain and incur charges after an error; check the subscription and remove unneeded resources.
 
 ## EXAMPLES
 
@@ -36,10 +42,67 @@ DataSource       : (LocalDb)\test-\<redacted\>
 ConnectTimeout   : 30
 ConnectionString : Data Source=(LocalDb)\test-\<redacted\>;Connect Timeout=30;Integrated Security=True
 IsLocalDb        : True
+Backend          : LocalDb
 PS\> $instance | Remove-SqlTestInstance
 Removes the instance created by this example.
 
+### EXAMPLE 2
+```
+Connect-AzAccount
+PS> $instance = New-SqlTestInstance -Backend Azure -AllowBillableResources
+Creates a billable Azure SQL Server in the existing PsSqlTestServer resource group. Requires the Az modules,
+an authenticated context, permission to create the server, and access to https://ipv4.icanhazip.com.
+Illustrative output: the server metadata includes Backend = Azure and RemoveServer = True.
+PS> $instance | Remove-SqlTestInstance
+Removes the server; the resource group remains.
+```
+
 ## PARAMETERS
+
+### -Backend
+Specifies Auto, LocalDb, Docker, or Azure.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 1
+Default value: Auto
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -ExcludeBackend
+Excludes LocalDb, Docker, or Azure from automatic selection.
+
+```yaml
+Type: String[]
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 2
+Default value: @()
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -AllowBillableResources
+Allows the creation of billable Azure SQL resources.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
 
 ### -WhatIf
 Shows what would happen if the cmdlet runs.

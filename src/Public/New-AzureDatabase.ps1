@@ -10,6 +10,9 @@ function New-AzureDatabase {
     Azure context. Use -CreateServer to create a server as well; its subscription is resolved from the test
     subscription settings or the current Azure context when -Subscription is omitted. When creating a server,
     the returned database has a RemoveServer property that allows Remove-SqlTestAzureDatabase to remove the server too.
+    Use -Name to choose the database name and -Connected to open and return a database connection.
+    If an error occurs, Azure resources may remain and incur charges. Check the subscription for resources created by
+    this command and remove them when they are no longer needed.
 
     .EXAMPLE
     PS> Connect-AzAccount
@@ -48,7 +51,18 @@ function New-AzureDatabase {
 
         # Selects server creation when no subscription is specified.
         [Parameter(ParameterSetName = 'NewServer')]
-        [switch] $CreateServer
+        [switch] $CreateServer,
+
+        # Specifies the name of the database to create.
+        [Parameter(ParameterSetName = 'UseServer')]
+        [Parameter(ParameterSetName = 'NewServer')]
+        [ValidateNotNullOrEmpty()]
+        [string] $Name = ( New-Guid ),
+
+        # Specifies whether a SqlClient connection should be created.
+        [Parameter(ParameterSetName = 'UseServer')]
+        [Parameter(ParameterSetName = 'NewServer')]
+        [switch] $Connected
     )
 
     switch ( $PSCmdlet.ParameterSetName ) {
@@ -69,7 +83,7 @@ function New-AzureDatabase {
     }
 
     $Database = New-AzSqlDatabase `
-        -DatabaseName ( New-Guid ) `
+        -DatabaseName $Name `
         -ServerName $Server.ServerName `
         -ResourceGroupName $Server.ResourceGroupName `
         -Edition GeneralPurpose -Vcore 1 -ComputeGeneration Gen5 -ComputeModel Serverless `
@@ -79,19 +93,35 @@ function New-AzureDatabase {
         return
     }
 
-    $Database | Add-Member DataSource $Server.FullyQualifiedDomainName
-    $Database | Add-Member InitialCatalog $Database.DatabaseName
-    $Database | Add-Member ConnectTimeout 30
-    $Database | Add-Member ConnectionString ( New-SqlConnectionString `
-            -DataSource $Database.DataSource `
-            -ConnectTimeout $Database.ConnectTimeout `
-            -InitialCatalog $Database.InitialCatalog
-    )
+    $metadata = [ordered]@{
+        DataSource = $Server.FullyQualifiedDomainName
+        InitialCatalog = $Database.DatabaseName
+        ConnectTimeout = 30
+        ConnectionString = New-SqlConnectionString `
+            -DataSource $Server.FullyQualifiedDomainName `
+            -ConnectTimeout 30 `
+            -InitialCatalog $Database.DatabaseName
+    }
+    if ( $PSCmdlet.ParameterSetName -eq 'NewServer' ) {
+        $metadata.RemoveServer = $true
+    }
+    $Database | Add-Member -NotePropertyMembers $metadata
 
-    switch ( $PSCmdlet.ParameterSetName ) {
-        NewServer {
-            $Database | Add-Member RemoveServer $true
+    if ( $Connected.IsPresent ) {
+        $accessToken = Get-AzureSqlAccessToken
+        if ( -not $accessToken ) {
+            Write-Error 'Failed to acquire an Azure SQL access token.'
+            return
         }
+
+        $DatabaseConnection = Connect-TSqlInstance `
+            -ConnectionString $Database.ConnectionString `
+            -AccessToken $accessToken
+        if ( -not $DatabaseConnection -or -not ( $DatabaseConnection | Test-TSqlConnection ) ) {
+            Write-Error "Failed to connect Azure SQL database '$($Database.DatabaseName)'."
+            return
+        }
+        $Database | Add-Member Connection $DatabaseConnection
     }
 
     $Database | Write-Output

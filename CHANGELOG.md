@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `New-SqlTestInstance` supports backend selection and exclusions, with explicit opt-in for Azure; `Remove-SqlTestInstance` removes Azure servers marked with `RemoveServer`.
+- `New-SqlTestAzureDatabase` now supports a custom database name and returning an authenticated database connection.
+- `New-SqlTestDatabase` and `Remove-SqlTestDatabase` support Azure databases, with explicit billing opt-in for creation.
+- Database removal closes the database connection while leaving the separate instance connection open.
+- `Remove-SqlTestDatabase` reports the removal target and connection closure in verbose output.
+- Azure resources may remain after setup errors and must be removed when no longer needed.
+
 ## [1.10.0] - 2026-11-29
 
 ### Changed

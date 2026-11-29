@@ -11,6 +11,8 @@ function New-AzureInstance {
     the resource group does not exist. When Subscription is omitted, resolves it from the test subscription
     settings or the current Azure context. Requires Az modules, an authenticated Azure context, and permission to
     create Azure SQL resources.
+    If an error occurs, Azure resources may remain and incur charges. Check the subscription for resources created by
+    this command and remove them when they are no longer needed.
 
     .EXAMPLE
     PS> Connect-AzAccount
@@ -85,7 +87,7 @@ function New-AzureInstance {
     $ResourceGroup = Get-AzResourceGroup -Name 'PsSqlTestServer' -ErrorAction SilentlyContinue
     if ( -not $ResourceGroup ) {
         if ( -not $Location ) {
-            Write-Error -Message "Resource group 'PsSqlTestServer' does not exist. Specify -Location to create it."
+            Write-Error -Message "Resource group 'PsSqlTestServer' does not exist. Create it first or call New-SqlTestAzureInstance with -Location."
             return
         }
         Write-Verbose "Creating resource group 'PsSqlTestServer' in location '$Location'."
