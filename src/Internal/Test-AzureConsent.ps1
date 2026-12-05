@@ -4,7 +4,8 @@ function Test-AzureConsent {
     Tests consent for billable Azure resources.
 
     .DESCRIPTION
-    Returns a Boolean for explicit or configured consent. Invalid settings produce an error and deny consent.
+    Returns a Boolean for explicit or configured consent. A nonempty environment value takes precedence; invalid environment values are treated as false.
+    File consent is honored only for a JSON Boolean; other values or non-object roots deny consent.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -21,31 +22,17 @@ function Test-AzureConsent {
         return $true
     }
 
-    $environment = Get-Setting -Name 'AllowBillableResources' `
+    $setting = Get-Setting -Name 'AllowBillableResources' `
         -EnvironmentVariable 'PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES' `
-        -SearchDirectory @() -ErrorAction Stop
-    if ( $environment ) {
-        if ( $environment.Value -match '\A(?:true|false)\z' ) {
-            if ( [bool]::Parse($environment.Value) ) {
-                return $true
-            }
-        }
-        else {
-            Write-Warning 'PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES must be true or false.'
-        }
-    }
-
-    $setting = Get-Setting -Name 'AllowBillableResources' -CallerDirectory $CallerDirectory -ErrorAction Stop
+        -CallerDirectory $CallerDirectory -ErrorAction Stop
     if ( $setting ) {
-        if ( -not $setting.SettingsIsObject ) {
-            Write-Error 'The selected Azure test settings file must contain a JSON object.'
-            return $false
+        if ( $setting.Source -eq 'Environment' ) {
+            $environmentAllowsConsent = $false
+            $null = [bool]::TryParse($setting.Value, [ref]$environmentAllowsConsent)
+            return $environmentAllowsConsent
         }
-        elseif ( $setting.PropertyExists ) {
-            if ( $setting.Value -is [bool] ) {
-                return $setting.Value
-            }
-            Write-Warning 'AllowBillableResources in the settings file must be a JSON boolean.'
+        elseif ( $setting.PropertyExists -and $setting.Value -is [bool] ) {
+            return $setting.Value
         }
     }
 

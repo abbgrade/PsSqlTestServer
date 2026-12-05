@@ -86,7 +86,7 @@ Describe New-Database {
             }
         }
 
-        It 'uses settings-file consent when the environment is false' {
+        It 'does not let false environment consent be overridden by file consent' {
             # Arrange
             $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'false'
             Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') `
@@ -94,14 +94,16 @@ Describe New-Database {
             Mock New-AzureDatabase { [pscustomobject]@{ InitialCatalog = $Name } } -ModuleName PsSqlTestServer
 
             # Act
-            $database = New-SqlTestDatabase -Instance $azureInstance -Name 'test-database'
+            $database = New-SqlTestDatabase -Instance $azureInstance -Name 'test-database' `
+                -ErrorAction SilentlyContinue -ErrorVariable errors
 
             # Assert
-            $database.InitialCatalog | Should -Be 'test-database'
-            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 1 -Exactly
+            $database | Should -BeNullOrEmpty
+            ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'Creating an Azure SQL database requires -AllowBillableResources or configured consent.'
+            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'denies Azure database creation when the settings root is not an object' {
+        It 'denies Azure database creation without a settings object root' {
             # Arrange
             Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') -Value '[]'
             Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
@@ -110,7 +112,7 @@ Describe New-Database {
 
             # Assert
             $database | Should -BeNullOrEmpty
-            ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'The selected Azure test settings file must contain a JSON object.'
+            ($errors | ForEach-Object { $_.ToString() }) | Should -Not -Contain 'The selected Azure test settings file must contain a JSON object.'
             ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'Creating an Azure SQL database requires -AllowBillableResources or configured consent.'
             Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
         }

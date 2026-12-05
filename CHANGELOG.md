@@ -7,15 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-11-29
+
 ### Added
 
 - `New-SqlTestInstance` and `New-SqlTestDatabase` accept billable-resource consent from an environment variable or settings file.
 - `New-SqlTestInstance` can automatically select Azure when local providers are unavailable and consent is granted.
 
-## [1.11.0] - 2026-11-29
-
 ### Changed
 
+- A nonempty `PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES` value takes precedence over settings-file consent; invalid environment values, non-Boolean file values, and non-object roots deny consent without warnings.
 - `New-SqlTestInstance` supports backend selection and exclusions, with explicit opt-in for Azure; `Remove-SqlTestInstance` removes Azure servers marked with `RemoveServer`.
 - `New-SqlTestAzureDatabase` now supports a custom database name and returning an authenticated database connection.
 - `New-SqlTestDatabase` and `Remove-SqlTestDatabase` support Azure databases, with explicit billing opt-in for creation.

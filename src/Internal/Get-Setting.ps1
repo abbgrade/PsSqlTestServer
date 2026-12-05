@@ -6,7 +6,7 @@ function Get-Setting {
     .DESCRIPTION
     Returns the selected source and value, or no output when no source exists.
     A selected file produces a result even when the property is missing.
-    File results include whether the root is an object and the property exists.
+    File results indicate whether the property exists.
     #>
     [CmdletBinding()]
     param(
@@ -54,7 +54,6 @@ function Get-Setting {
             return [PSCustomObject]@{
                 Source = 'File'
                 Value = $settings.$Name
-                SettingsIsObject = ($null -ne $settings) -and ($settings -is [PSCustomObject])
                 PropertyExists = @($settings.PSObject.Properties.Name) -contains $Name
             }
         }

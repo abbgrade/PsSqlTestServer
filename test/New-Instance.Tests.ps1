@@ -103,9 +103,9 @@ Describe New-Instance {
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
         }
 
-        It 'warns about invalid environment consent and honors file consent' {
+        It 'does not let invalid environment consent fall back to file consent' {
             # Arrange
-            $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = ' true'
+            $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'invalid'
             Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') `
                 -Value '{"AllowBillableResources":true}'
             $warnings = @()
@@ -114,12 +114,12 @@ Describe New-Instance {
             $instance = New-SqlTestInstance -Backend Azure -WarningVariable warnings -ErrorAction SilentlyContinue
 
             # Assert
-            $instance.Backend | Should -Be 'Azure'
-            $warnings.Message | Should -Contain 'PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES must be true or false.'
-            Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
+            $instance | Should -BeNullOrEmpty
+            $warnings | Should -BeNullOrEmpty
+            Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'warns and denies a non-boolean settings value' {
+        It 'denies a non-boolean settings value without warning' {
             # Arrange
             Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') `
                 -Value '{"AllowBillableResources":"false"}'
@@ -130,7 +130,7 @@ Describe New-Instance {
 
             # Assert
             $instance | Should -BeNullOrEmpty
-            $warnings.Message | Should -Contain 'AllowBillableResources in the settings file must be a JSON boolean.'
+            $warnings | Should -BeNullOrEmpty
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
@@ -219,7 +219,7 @@ Describe New-Instance {
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'selects Azure automatically when <Source> grants consent despite false values' -TestCases @(
+        It 'selects Azure automatically when <Source> grants consent' -TestCases @(
             @{ Source = 'environment' }
             @{ Source = 'settings file' }
         ) {
@@ -228,7 +228,7 @@ Describe New-Instance {
                 $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'TrUe'
             }
             else {
-                $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'false'
+                $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = $null
                 Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') `
                     -Value '{"AllowBillableResources":true}'
             }
@@ -296,7 +296,7 @@ Describe New-Instance {
 
             # Assert
             $instance | Should -BeNullOrEmpty
-            $warnings.Message | Should -Contain 'PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES must be true or false.'
+            $warnings | Should -BeNullOrEmpty
             Should -Invoke Test-Azure -ModuleName PsSqlTestServer -Times 0 -Exactly
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
