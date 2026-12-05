@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `New-SqlTestInstance` and `New-SqlTestDatabase` accept billable-resource consent from an environment variable or settings file.
+- `New-SqlTestInstance` can automatically select Azure when local providers are unavailable and consent is granted.
+
 ## [1.11.0] - 2026-11-29
 
 ### Changed

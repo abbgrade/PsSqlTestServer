@@ -7,8 +7,9 @@ function New-Database {
 
     .DESCRIPTION
     Creates a database for temporary use on an existing SQL Server instance. Local databases require an instance
-    connection, which is returned for later removal. Azure databases require -AllowBillableResources and use the
-    current Az context. Use -Connected to also open and return a database connection.
+    connection, which is returned for later removal. Azure databases use the current Az context and require consent
+    through -AllowBillableResources, PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES, or the AllowBillableResources
+    property in .PsSqlTestServer.settings.json. Use -Connected to also open and return a database connection.
     If an Azure operation fails, resources may remain and incur charges. Check the subscription for resources created
     by this command and remove them when they are no longer needed.
 
@@ -78,8 +79,11 @@ function New-Database {
         ( $Instance.ResourceGroupName -and $Instance.ServerName -and $Instance.FullyQualifiedDomainName )
 
         if ( $isAzure ) {
-            if ( -not $AllowBillableResources ) {
-                Write-Error 'Creating an Azure SQL database requires -AllowBillableResources.'
+            $consent = Test-AzureConsent -AllowBillableResources:$AllowBillableResources `
+                -CallerDirectory $MyInvocation.PSScriptRoot
+
+            if ( -not $consent ) {
+                Write-Error 'Creating an Azure SQL database requires -AllowBillableResources or configured consent.'
                 return
             }
             if ( -not $Instance.ResourceGroupName -or -not $Instance.ServerName -or -not $Instance.FullyQualifiedDomainName ) {

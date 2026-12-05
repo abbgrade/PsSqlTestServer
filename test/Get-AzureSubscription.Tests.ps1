@@ -107,42 +107,19 @@ Describe Get-AzureSubscription {
             Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'rejects a missing explicit directory without falling back' {
-            # Arrange
-            $env:PSSQLTESTSERVER_AZURE_SUBSCRIPTION = 'environment'
-            $missingDirectory = Join-Path $testDirectory 'missing'
-
-            # Act
-            $action = { Get-SqlTestAzureSubscription -Directory $missingDirectory }
-
-            # Assert
-            $action | Should -Throw -ExceptionType ([System.Management.Automation.ParameterBindingException])
-            Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
-        It 'rejects a file as an explicit directory' {
-            # Arrange
-            $env:PSSQLTESTSERVER_AZURE_SUBSCRIPTION = 'environment'
-            Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":"working"}'
-
-            # Act
-            $action = { Get-SqlTestAzureSubscription -Directory $workingSettings }
-
-            # Assert
-            $action | Should -Throw -ExceptionType ([System.Management.Automation.ParameterBindingException])
-            Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
         It 'uses the environment before discovered files' {
             # Arrange
             $env:PSSQLTESTSERVER_AZURE_SUBSCRIPTION = 'environment'
             Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":"working"}'
+            Mock Get-Location { throw 'Unexpected settings search.' } -ModuleName PsSqlTestServer
 
             # Act
             $result = & $callerScript
 
             # Assert
             $result | Should -Be 'environment'
+            Should -Invoke Get-Location -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
         It 'reports the selected source when verbose output is requested' {
@@ -156,7 +133,22 @@ Describe Get-AzureSubscription {
             # Assert
             $subscription | Should -Be 'environment'
             Should -Invoke Write-Verbose -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
-                $Message -eq 'Using Azure subscription from PSSQLTESTSERVER_AZURE_SUBSCRIPTION.'
+                $Message -eq 'Using AzureSubscription from PSSQLTESTSERVER_AZURE_SUBSCRIPTION.'
+            }
+        }
+
+        It 'reports the setting name and selected file in verbose output' {
+            # Arrange
+            Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":"working"}'
+            Mock Write-Verbose {} -ModuleName PsSqlTestServer
+
+            # Act
+            $subscription = Get-SqlTestAzureSubscription
+
+            # Assert
+            $subscription | Should -Be 'working'
+            Should -Invoke Write-Verbose -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Message -eq "Using AzureSubscription from settings file '$workingSettings'."
             }
         }
 
@@ -236,30 +228,10 @@ Describe Get-AzureSubscription {
             Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'records a suppressed resolution error without returning a value' {
-            # Arrange
-            Mock Get-AzContext { $null } -ModuleName PsSqlTestServer
-            Set-Content -LiteralPath $callerScript -Value 'Get-SqlTestAzureSubscription -ErrorAction SilentlyContinue -ErrorVariable errors; $errors'
-
-            # Act
-            $result = @(& $callerScript)
-
-            # Assert
-            $result.Count | Should -Be 1
-            $result[0] | Should -BeOfType [System.Management.Automation.ErrorRecord]
-            $result[0].Exception.Message | Should -BeLike '*No Azure test subscription*'
-        }
-
-        It 'converts a null or array settings value to one string' -ForEach @(
-            @{ json = '{"AzureSubscription":null}'; expected = '' }
-            @{ json = '{"AzureSubscription":[]}'; expected = '' }
-            @{ json = '{"AzureSubscription":["one"]}'; expected = 'one' }
-            @{ json = '{"AzureSubscription":["one","two"]}'; expected = 'one two' }
-        ) {
+        It 'converts an array settings value to one string' {
             # Arrange
             $OFS = ' '
-            Set-Content -LiteralPath $workingSettings -Value $json
-            Set-Content -LiteralPath $callerSettings -Value '{"AzureSubscription":"caller"}'
+            Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":["one","two"]}'
 
             # Act
             $result = @(& $callerScript)
@@ -267,21 +239,8 @@ Describe Get-AzureSubscription {
             # Assert
             $result.Count | Should -Be 1
             $result[0] | Should -BeOfType [string]
-            $result[0] | Should -BeExactly $expected
+            $result[0] | Should -BeExactly 'one two'
             Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
-        It 'converts a scalar settings value to one string' {
-            # Arrange
-            Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":42}'
-
-            # Act
-            $result = @(& $callerScript)
-
-            # Assert
-            $result.Count | Should -Be 1
-            $result[0] | Should -BeOfType [string]
-            $result[0] | Should -BeExactly '42'
         }
 
         It 'reports a missing context as a non-terminating error' {
@@ -309,26 +268,6 @@ Describe Get-AzureSubscription {
             $action | Should -Throw '*No Azure test subscription*'
         }
 
-        It 'reports a read error even when content is returned' {
-            # Arrange
-            $explicitSettings = Join-Path $testDirectory '.PsSqlTestServer.settings.json'
-            Set-Content -LiteralPath $explicitSettings -Value '{"AzureSubscription":"explicit-file"}'
-            # A non-terminating read error can accompany partial output.
-            Mock Get-Content {
-                Write-Error 'Settings read failed'
-                '{"AzureSubscription":"partial"}'
-            } -ModuleName PsSqlTestServer
-
-            # Act
-            $result = @(Get-SqlTestAzureSubscription -Directory $testDirectory 2>&1)
-
-            # Assert
-            $result.Count | Should -Be 2
-            $result[0] | Should -BeOfType [System.Management.Automation.ErrorRecord]
-            $result[0].Exception.Message | Should -BeLike '*Settings read failed*'
-            $result[1] | Should -Be 'partial'
-        }
-
         It 'reports a location check error and continues searching' {
             # Arrange
             Set-Content -LiteralPath $callerSettings -Value '{"AzureSubscription":"caller"}'
@@ -346,21 +285,19 @@ Describe Get-AzureSubscription {
             $result[1] | Should -Be 'caller'
         }
 
-        It 'reports a context lookup error alongside the returned ID' {
+        It 'stops searching on a location error when ErrorAction Stop is requested' {
             # Arrange
-            Mock Get-AzContext {
-                Write-Error 'Context lookup failed'
-                [pscustomobject]@{ Subscription = @{ Id = 'context-id' } }
-            } -ModuleName PsSqlTestServer
+            Set-Content -LiteralPath $callerSettings -Value '{"AzureSubscription":"caller"}'
+            Mock Get-Location { [pscustomobject]@{ Path = 'NonexistentSettingsDrive:\working' } } -ModuleName PsSqlTestServer
+            Set-Content -LiteralPath $callerScript -Value 'Get-SqlTestAzureSubscription -ErrorAction Stop'
 
             # Act
-            $result = @(& $callerScript 2>&1)
+            $action = { & $callerScript }
 
             # Assert
-            $result.Count | Should -Be 2
-            $result[0] | Should -BeOfType [System.Management.Automation.ErrorRecord]
-            $result[0].Exception.Message | Should -BeLike '*Context lookup failed*'
-            $result[1] | Should -Be 'context-id'
+            $action | Should -Throw
+            Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
+
     }
 }

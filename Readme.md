@@ -10,9 +10,8 @@ See [the command reference](./docs/) for descriptions and examples.
 
 ### Create a temporary SQL Server
 
-Use `New-SqlTestInstance` when the test should run on an available local
-provider. It prefers LocalDB and falls back to Docker, accepting the SQL Server
-EULA when it uses Docker:
+`New-SqlTestInstance` prefers LocalDB, then Docker, and then Azure when
+billable resources are allowed. It accepts the SQL Server EULA when using Docker:
 
 ```powershell
 $instance = New-SqlTestInstance
@@ -47,6 +46,31 @@ Docker, `psdocker`, and SQL Server EULA acceptance. Azure SQL requires the
 authenticated Az modules and permission to create resources. If the Azure
 resource group does not exist, pass `-Location` to `New-SqlTestAzureInstance`.
 Azure resources may incur charges; removing the server leaves its resource group.
+
+### Opt in to generic Azure fixtures
+
+`New-SqlTestInstance` and `New-SqlTestDatabase` allow Azure creation when any
+of these sources grants consent:
+
+- The `-AllowBillableResources` switch.
+- `PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES=true` in the environment.
+- `"AllowBillableResources": true` in `.PsSqlTestServer.settings.json`.
+
+The environment value must be `true` or `false`, case-insensitive and without
+whitespace; the file value must be a JSON boolean. The first file found in the
+current directory, calling script directory, or `$HOME` is used. Invalid values
+warn; malformed or unreadable files stop creation when file lookup is needed.
+False does not override another source's true value. To revoke consent, remove
+or set every configured grant to false and do not pass the switch.
+
+Consent allows automatic Azure fallback when LocalDB and Docker are unavailable,
+unless Azure is excluded. It also permits explicit Azure instance and database
+creation. Provider-specific Azure commands are not gated by these settings.
+
+Azure requires authentication, permissions, and network access. Generic instance
+creation also requires an existing `PsSqlTestServer` resource group and access
+to `https://ipv4.icanhazip.com`. Resources can incur charges and remain after
+failure; check the subscription and manually remove leftovers.
 
 ### Check provider availability
 

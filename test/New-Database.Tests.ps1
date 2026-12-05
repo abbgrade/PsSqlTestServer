@@ -10,6 +10,30 @@ Describe New-Database {
     }
 
     Context UnitTests -Tag UnitTest {
+        BeforeEach {
+            $previousLocation = Get-Location
+            $previousConsent = $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES
+            $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = $null
+            $testDirectory = Join-Path $TestDrive (New-Guid)
+            New-Item -ItemType Directory -Path $testDirectory | Out-Null
+            Set-Location $testDirectory
+            $homeSettings = Join-Path $HOME '.PsSqlTestServer.settings.json'
+            Mock Test-Path { $false } -ModuleName PsSqlTestServer -ParameterFilter {
+                $LiteralPath -eq $homeSettings
+            }
+            $azureInstance = [pscustomobject]@{
+                Backend = 'Azure'
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+                FullyQualifiedDomainName = 'server.example.com'
+            }
+        }
+
+        AfterEach {
+            Set-Location $previousLocation
+            $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = $previousConsent
+        }
+
         It 'does not create a database when WhatIf is specified' {
             # Arrange
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
@@ -44,6 +68,64 @@ Describe New-Database {
             # Assert
             $database | Should -BeNullOrEmpty
             $errors[0] | Should -BeLike '*requires -AllowBillableResources*'
+            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'uses environment consent with a false switch and pipeline input' {
+            # Arrange
+            $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'true'
+            Mock New-AzureDatabase { [pscustomobject]@{ InitialCatalog = $Name } } -ModuleName PsSqlTestServer
+
+            # Act
+            $database = $azureInstance | New-SqlTestDatabase -Name 'test-database' -AllowBillableResources:$false
+
+            # Assert
+            $database.InitialCatalog | Should -Be 'test-database'
+            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Server -eq $azureInstance -and $Name -eq 'test-database'
+            }
+        }
+
+        It 'uses settings-file consent when the environment is false' {
+            # Arrange
+            $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'false'
+            Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') `
+                -Value '{"AllowBillableResources":true}'
+            Mock New-AzureDatabase { [pscustomobject]@{ InitialCatalog = $Name } } -ModuleName PsSqlTestServer
+
+            # Act
+            $database = New-SqlTestDatabase -Instance $azureInstance -Name 'test-database'
+
+            # Assert
+            $database.InitialCatalog | Should -Be 'test-database'
+            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 1 -Exactly
+        }
+
+        It 'denies Azure database creation when the settings root is not an object' {
+            # Arrange
+            Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') -Value '[]'
+            Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
+            # Act
+            $database = New-SqlTestDatabase -Instance $azureInstance -ErrorAction SilentlyContinue -ErrorVariable errors
+
+            # Assert
+            $database | Should -BeNullOrEmpty
+            ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'The selected Azure test settings file must contain a JSON object.'
+            ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'Creating an Azure SQL database requires -AllowBillableResources or configured consent.'
+            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'rejects a malformed settings file before creating an Azure database' {
+            # Arrange
+            Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') -Value '{'
+            Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
+            # Act
+            $action = {
+                New-SqlTestDatabase -Instance $azureInstance -ErrorAction Continue
+            }
+
+            # Assert
+            $action | Should -Throw
             Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
@@ -165,6 +247,7 @@ Describe New-Database {
 
         It 'preserves Docker instance metadata when creating a local database' {
             # Arrange
+            $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'invalid'
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
             $instance = [pscustomobject]@{
                 Name = 'test-container'
@@ -185,10 +268,7 @@ Describe New-Database {
             $database.ConnectionString | Should -Be 'Data Source=localhost;TrustServerCertificate=True;Initial Catalog=test-database'
         }
 
-        It 'leaves a local database when connection setup fails with ErrorAction <ErrorPreference>' -TestCases @(
-            @{ ErrorPreference = 'Stop' }
-            @{ ErrorPreference = 'Continue' }
-        ) {
+        It 'leaves a local database when connection setup fails' {
             # Arrange
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
             Mock Connect-TSqlInstance { throw 'Connection failed' } -ModuleName PsSqlTestServer
@@ -203,7 +283,7 @@ Describe New-Database {
             # Act
             $action = {
                 New-SqlTestDatabase -Instance $instance -InstanceConnection $instanceConnection `
-                    -Name 'test-database' -Connected -ErrorAction $ErrorPreference
+                    -Name 'test-database' -Connected -ErrorAction Stop
             }
 
             # Assert

@@ -34,6 +34,7 @@ then .PsSqlTestServer.settings.json in the current directory, calling script's d
 If none is configured, uses the current Az context's subscription ID.
 Settings values are converted to a single string without validation.
 Non-terminating errors may accompany a result.
+If the explicit settings file is not found after parameter validation, reports an error without using the Az context.
 Does not change the Azure context or create resources.
 
 ## EXAMPLES
