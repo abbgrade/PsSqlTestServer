@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `Test-SqlTestBackend`, with `-Backend` and `-ExcludeBackend`, to check generic SQL backend eligibility without provisioning resources.
 - `New-SqlTestInstance` and `New-SqlTestDatabase` accept billable-resource consent from an environment variable or settings file.
 - `New-SqlTestInstance` can automatically select Azure when local providers are unavailable and consent is granted.
 

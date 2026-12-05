@@ -74,7 +74,18 @@ failure; check the subscription and manually remove leftovers.
 
 ### Check provider availability
 
-Use the provider-specific test commands before provisioning resources:
+Use [`Test-SqlTestBackend`](./docs/Test-SqlTestBackend.md) to check whether the
+generic instance workflow has an eligible backend without creating resources.
+It checks LocalDB, Docker, then Azure; Azure requires configured billable-resource
+consent. A true result does not guarantee that provisioning will succeed.
+
+```powershell
+Test-SqlTestBackend
+```
+
+Use `-Backend` and `-ExcludeBackend` to match the selection passed to
+`New-SqlTestInstance`. See the command reference for a Pester discovery example
+and details. To check individual providers:
 
 ```powershell
 Test-SqlTestLocalDb -Verbose
