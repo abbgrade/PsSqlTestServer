@@ -4,6 +4,68 @@ PsSqlTestServer provides commands to manage SQL servers for tests.
 
 For details, visit the [GitHub Pages](https://abbgrade.github.io/PsSqlTestServer/).
 
+## Installation
+
+This module can be installed from [PsGallery](https://www.powershellgallery.com/packages/PsSqlTestServer).
+
+```powershell
+Install-Module -Name PsSqlTestServer
+```
+
+Alternatively it can be built and installed from the sources:
+
+1. Install the development dependencies
+2. Download or clone it from GitHub
+3. Run the installation task:
+
+```powershell
+Invoke-Build Install
+```
+
+### Backends
+
+Install only the dependencies for the backend you plan to use. Non-Azure
+backends do not require Az modules.
+
+#### Azure SQL
+
+```powershell
+Install-Module -Name Az.Accounts, Az.Resources, Az.Sql
+Connect-AzAccount
+```
+
+The Azure SQL backend requires `Az.Accounts`, `Az.Resources`, and `Az.Sql`.
+Sign in with an account that has permission to create Azure SQL resources.
+
+Compatibility was tested with Az 12.2.0 and 16.4.0:
+
+| Module | [Az 12.2.0](https://www.powershellgallery.com/packages/Az/12.2.0) | [Az 16.4.0](https://www.powershellgallery.com/packages/Az/16.4.0) |
+| --- | --- | --- |
+| `Az.Accounts` | 3.0.3 | 5.5.4 |
+| `Az.Resources` | 7.3.0 | 10.2.2 |
+| `Az.Sql` | 5.2.0 | 7.3.0 |
+
+#### SQL Server in Docker
+
+```powershell
+Install-Module -Name psdocker -MinimumVersion 1.10.0
+```
+
+Install and start Docker separately. Creating a SQL Server container also
+requires accepting the SQL Server EULA with `-AcceptEula`.
+Compatibility: psdocker 1.10.0 or later.
+
+#### SQL Server LocalDB
+
+```powershell
+Install-Module -Name PsSqlLocalDb -MinimumVersion 0.6.0
+```
+
+LocalDB also requires the
+[SQL Server Express LocalDB utility](https://learn.microsoft.com/sql/database-engine/configure-windows/sql-server-express-localdb),
+which must be installed separately.
+Compatibility: PsSqlLocalDb 0.6.0 or later.
+
 ## Usage
 
 See [the command reference](./docs/) for descriptions and examples.
@@ -224,43 +286,6 @@ See the [changelog](./CHANGELOG.md) file.
 ## Architecture Decision Records
 
 See the [Architecture Decision Records](./adr/README.md).
-
-## Installation
-
-This module can be installed from [PsGallery](https://www.powershellgallery.com/packages/PsSqlTestServer).
-
-```powershell
-Install-Module -Name PsSqlTestServer -AllowPrerelease
-```
-
-Alternatively it can be built and installed from the sources:
-
-1. Install the development dependencies
-2. Download or clone it from GitHub
-3. Run the installation task:
-
-```powershell
-Invoke-Build Install
-```
-
-### Compatibility
-
-Install only the optional dependencies for the backends you plan to use:
-
-| Backend | Required dependency | Tested versions |
-| --- | --- | --- |
-| Azure SQL | Az modules (see versions below) | Az 12.2.0 and 16.4.0 |
-| SQL Server in Docker | psdocker | 1.10.0 or later |
-| SQL Server LocalDB | PsSqlLocalDb | 0.6.0 or later |
-
-Non-Azure backends do not require the Az modules. The following Az module
-versions were tested:
-
-| Module | [Az 12.2.0](https://www.powershellgallery.com/packages/Az/12.2.0) | [Az 16.4.0](https://www.powershellgallery.com/packages/Az/16.4.0) |
-| --- | --- | --- |
-| `Az.Accounts` | 3.0.3 | 5.5.4 |
-| `Az.Resources` | 7.3.0 | 10.2.2 |
-| `Az.Sql` | 5.2.0 | 7.3.0 |
 
 ## Development
 
