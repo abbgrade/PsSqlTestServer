@@ -6,7 +6,8 @@ function New-LocalInstance {
     Creates a LocalDB instance and returns its connection parameters. Requires PsSqlLocalDb and an installed LocalDB utility.
 
     .DESCRIPTION
-    Uses [SqlLocalDB Utility](https://docs.microsoft.com/en-us/sql/tools/sqllocaldb-utility?view=sql-server-ver15) to get info about the available local db.
+    Uses [SqlLocalDB Utility](https://docs.microsoft.com/en-us/sql/tools/sqllocaldb-utility?view=sql-server-ver15)
+    to create a LocalDB instance and return its Backend and connection metadata.
 
     .EXAMPLE
     PS> $instance = New-SqlTestLocalInstance
@@ -55,6 +56,7 @@ function New-LocalInstance {
     }
 
     # add metadata
+    $Instance | Add-Member Backend LocalDb -Force
     $Instance | Add-Member DataSource "(LocalDb)\$( $Instance.Name )"
     $Instance | Add-Member ConnectTimeout 30
     $Instance | Add-Member ConnectionString ( New-SqlConnectionString `

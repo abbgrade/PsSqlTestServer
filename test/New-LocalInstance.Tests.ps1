@@ -7,6 +7,18 @@ Describe New-LocalInstance -Tag SqlLocalDB {
     }
 
     Context UnitTests -Tag UnitTest {
+        It 'returns the LocalDB backend on the instance' {
+            # Arrange
+            Mock Import-Module { [pscustomobject]@{} } -ModuleName PsSqlTestServer
+            Mock New-LocalDbInstance { [pscustomobject]@{ Name = 'test-instance' } } -ModuleName PsSqlTestServer
+
+            # Act
+            $instance = New-SqlTestLocalInstance -Name 'test-instance' -ErrorAction Stop
+
+            # Assert
+            $instance.Backend | Should -Be 'LocalDb'
+        }
+
         It 'passes WhatIf to LocalDB instance creation' {
             # Arrange
             Mock Import-Module { [pscustomobject]@{} } -ModuleName PsSqlTestServer

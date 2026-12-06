@@ -16,11 +16,13 @@ applyTo: "**/*.Tests.ps1"
 - Test observable behavior through public commands. Mock external dependencies without bypassing the behavior under test.
 - Add focused cases for changed behavior and its failure paths, including parameter-set choices and caller-controlled errors when relevant.
 - Prefer the smallest set of tests covering distinct behavior. Reuse existing coverage and combine equivalent cases; avoid testing the same lifecycle through redundant mock layers or locking in unrelated pre-existing behavior.
+- Prioritize realistic or consequential failure cases; do not add tests solely for remote theoretical edge cases unless the contract or safety requires them.
 - Avoid refactoring unrelated tests solely for consistency.
 
 ## Test organization
 
 - Put tests in appropriate nested `Context` blocks. Do not create empty blocks.
+- Use at most one `UnitTests` context per `Describe`; nest meaningfully named contexts within it when different fixtures or mock scopes are needed.
 - Use concise comment blocks to explain complex test strategies, fixtures, prerequisites, and cleanup. Do not restate the code.
 - Keep test helper functions in a helper subdirectory, one function per file, and load them in the appropriate Pester setup block.
 - Within each `Describe` or `Context` block, place all `BeforeAll`, `BeforeEach`, `AfterEach`, and `AfterAll` blocks before that scope's `It` blocks.

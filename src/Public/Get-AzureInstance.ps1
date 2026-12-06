@@ -7,7 +7,7 @@ function Get-AzureInstance {
 
     .DESCRIPTION
     Retrieves Azure SQL Servers in the selected subscription and resource group and returns the first server
-    with DataSource, ConnectTimeout, and ConnectionString properties. When Subscription is omitted, resolves it
+    with Backend, DataSource, ConnectTimeout, and ConnectionString properties. When Subscription is omitted, resolves it
     from the test subscription settings or the current Azure context. Requires Az modules and an authenticated
     Azure context.
 
@@ -94,6 +94,7 @@ function Get-AzureInstance {
     }
 
     $Server = $Servers[0]
+    $Server | Add-Member Backend Azure -Force
     $Server | Add-Member DataSource $Server.FullyQualifiedDomainName
     $Server | Add-Member ConnectTimeout 30
     $Server | Add-Member ConnectionString ( New-SqlConnectionString `

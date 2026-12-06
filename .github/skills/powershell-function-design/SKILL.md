@@ -17,7 +17,10 @@ Use this workflow for design discussions and proposals involving PowerShell func
 ## 2. Minimize the public API
 
 - Prefer extending existing commands and reusing existing helpers over adding new functions or abstractions.
+- Before proposing a configuration-management command, consider whether an existing command or documented manual configuration is sufficient for the stated requirement.
+- Share common lookup or processing where it simplifies the design, but avoid general-purpose modes added only to combine callers with different policies. Preserve each caller's contract and keep policy-specific validation at the appropriate boundary.
 - Add a parameter only when callers need to control something they cannot derive from existing inputs, returned objects, or established defaults, or when a stated requirement explicitly calls for it.
+- When callers need a test or discovery command to use the same selection as another command, match the relevant parameters and their semantics.
 - Do not duplicate provider-specific settings in a generic command when the provider already has a suitable default.
 - Avoid passing metadata separately when the command can obtain it from an existing pipeline object.
 - Preserve existing defaults and behavior unless the requested design requires a change. State any intentional compatibility change explicitly.
@@ -54,6 +57,7 @@ Use returned objects and existing context as the source of truth where possible.
 - Ask the user when unresolved choices materially affect API shape, compatibility, security, cost, or lifecycle. Otherwise state a narrow assumption and proceed.
 - Keep the design focused on the requested scope. Do not add adjacent cleanup, configurability, documentation sections, or tests without a direct reason.
 - In a design document, use function-by-function sections and include a concise rationale beside every proposed change.
+- When a user asks to create or persist a design for this repository, save it under `designs/` by default. Honor a user-specified location; use the session workspace for transient artifacts, not repository design documents.
 - Include acceptance criteria or focused tests only for behavior introduced or changed. Do not imply validation has occurred when the proposal is design-only.
 - If implementation is requested later, follow the repository's PowerShell refactoring, testing, help-generation, and changelog instructions in addition to this design guidance.
 

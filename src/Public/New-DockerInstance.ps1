@@ -7,7 +7,7 @@ function New-DockerInstance {
     Returns connection parameter for a SQL server in a new Docker container.
 
     .DESCRIPTION
-    Creates a Docker container with SQL Server and returns an object with connection metadata. Requires Docker,
+    Creates a Docker container with SQL Server and returns an object with Backend and connection metadata. Requires Docker,
     the psdocker module, and acceptance of the Microsoft SQL Server EULA.
 
     .EXAMPLE
@@ -99,6 +99,7 @@ function New-DockerInstance {
     & $dockerParameter.WaitCommand -Name $container.Name -Timeout $Timeout -Verbose
 
     # add metadata
+    $container | Add-Member Backend Docker -Force
     $container | Add-Member 'Hostname' 'localhost'
     $container | Add-Member 'DataSource' 'localhost'
     $container | Add-Member 'Port' $Port

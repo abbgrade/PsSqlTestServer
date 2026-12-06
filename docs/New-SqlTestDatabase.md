@@ -19,12 +19,16 @@ New-SqlTestDatabase [-Instance] <PSObject> [[-InstanceConnection] <SqlConnection
 ```
 
 ## DESCRIPTION
-Creates a database for temporary use on an existing SQL Server instance.
-Local databases require an instance
-connection, which is returned for later removal.
-Azure databases require -AllowBillableResources and use the
-current Az context.
+Creates a database for temporary use on an existing SQL Server instance with an Azure, LocalDb, or Docker Backend.
+For local databases, supply an instance connection or use -Connected to open one internally.
+The instance
+connection is returned for later removal.
 Use -Connected to also open and return a database connection.
+For local databases, Remove-SqlTestDatabase disposes connections opened by this command; a supplied instance
+connection remains open unless its cleanup flag is set.
+Azure databases use the current Az context and require
+consent through -AllowBillableResources, PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES, or the AllowBillableResources property in
+.PsSqlTestServer.settings.json.
 If an Azure operation fails, resources may remain and incur charges.
 Check the subscription for resources created
 by this command and remove them when they are no longer needed.
@@ -64,10 +68,26 @@ PS> $database | Remove-SqlTestDatabase
 Closes the database connection and removes the database; the existing server and resource group remain.
 ```
 
+### EXAMPLE 3
+```
+$instance = $null
+PS> $database = $null
+PS> try {
+>>     $instance = New-SqlTestInstance -Backend LocalDb -ErrorAction Stop
+>>     $database = $instance | New-SqlTestDatabase -Connected -ErrorAction Stop
+>>     $database.Connection.State
+>> } finally {
+>>     if ($database) { $database | Remove-SqlTestDatabase -ErrorAction Continue }
+>>     if ($instance) { $instance | Remove-SqlTestInstance -ErrorAction Continue }
+>> }
+Creates a connected LocalDB database without a caller-supplied instance connection, then removes both resources.
+Requires LocalDB and PsSqlLocalDb. Illustrative output: Open.
+```
+
 ## PARAMETERS
 
 ### -Instance
-Specifies the instance, to create the database in.
+Specifies the instance, which must have an Azure, LocalDb, or Docker Backend property.
 
 ```yaml
 Type: PSObject
@@ -82,7 +102,7 @@ Accept wildcard characters: False
 ```
 
 ### -InstanceConnection
-Specifies the open SQL instance connection required for local databases.
+Specifies the open SQL instance connection required for unconnected local databases.
 
 ```yaml
 Type: SqlConnection

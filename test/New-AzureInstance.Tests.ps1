@@ -40,6 +40,7 @@ Describe New-AzureInstance -Tag Azure {
 
             # Assert
             $instance.DataSource | Should -Be 'server.example.com'
+            $instance.Backend | Should -Be 'Azure'
             $instance.ConnectionString | Should -Be 'Data Source=server.example.com;Connect Timeout=30;Authentication=Active Directory Integrated'
             Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter { $Location -eq $location }
             Should -Invoke New-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly

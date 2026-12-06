@@ -59,6 +59,7 @@ Describe New-DockerInstance -Tag Docker {
 
             # Assert
             $container.Name | Should -Be 'test-container'
+            $container.Backend | Should -Be 'Docker'
             Should -Invoke Wait-LinuxDockerSqlServer -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
                 $Name -eq 'test-container' -and $Timeout -eq 7
             }

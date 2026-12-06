@@ -19,10 +19,11 @@ New-SqlTestInstance [[-Backend] <String>] [[-ExcludeBackend] <String[]>] [-Allow
 
 ## DESCRIPTION
 Creates an instance using LocalDB, Docker, or Azure.
-By default, selects LocalDB and then Docker; Azure is
-considered only when -AllowBillableResources is specified.
-Use -Backend to select a provider or -ExcludeBackend
-to omit providers from automatic selection; an explicitly selected backend cannot also be excluded.
+Automatic selection tries them in that order.
+Use -Backend to select a provider or -ExcludeBackend to omit providers from automatic selection.
+An explicitly selected backend cannot also be excluded.
+Azure requires consent through -AllowBillableResources, PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES,
+or the AllowBillableResources property in .PsSqlTestServer.settings.json.
 Azure requires Az modules, an authenticated context, permissions, an existing PsSqlTestServer resource group,
 and access to https://ipv4.icanhazip.com to determine the current IPv4 address for its firewall.
 Azure resources may remain and incur charges after an error; check the subscription and remove unneeded resources.
