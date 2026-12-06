@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Remove-SqlTestDatabase` reports the removal target and connection closure in verbose output.
 - Azure resources may remain after setup errors and must be removed when no longer needed.
 
+### Fixed
+
+- `New-SqlTestDatabase -Connected` now supports Docker instances whose container `Name` property is read-only without changing the original instance.
+
 ## [1.10.0] - 2026-11-29
 
 ### Changed

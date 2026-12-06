@@ -304,6 +304,55 @@ Describe New-Database {
             $database.ConnectionString | Should -Be 'Data Source=localhost;TrustServerCertificate=True;Initial Catalog=test-database'
         }
 
+        It 'creates a connected database without changing an instance with a read-only Name' {
+            # Arrange
+            Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
+            $instance = [System.IO.FileInfo]::new('test-container')
+            $instance | Add-Member -NotePropertyMembers ([ordered]@{
+                Backend = 'Docker'
+                IsDocker = $true
+                DataSource = 'localhost'
+                ConnectionString = 'Data Source=localhost;TrustServerCertificate=True'
+            })
+            $instanceConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+            $databaseConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+            Mock Connect-TSqlInstance {
+                if ( $ConnectionString -eq $instance.ConnectionString ) { $instanceConnection }
+                else { $databaseConnection }
+            } -ModuleName PsSqlTestServer
+            Mock Test-TSqlConnection { $true } -ModuleName PsSqlTestServer
+            Mock Remove-DockerInstance {} -ModuleName PsSqlTestServer
+
+            # Act
+            $database = New-SqlTestDatabase -Instance $instance -Name 'test-database' -Connected -ErrorAction Stop
+            $database | Remove-SqlTestDatabase -ErrorAction Stop
+            $instance | Remove-SqlTestInstance -ErrorAction Stop
+
+            # Assert
+            $instance.PSObject.Properties['Name'].MemberType | Should -Be 'Property'
+            $database.PSObject.Properties['Name'].MemberType | Should -Be 'NoteProperty'
+            $database.Name | Should -Be 'test-database'
+            $database.InitialCatalog | Should -Be 'test-database'
+            $database.InstanceName | Should -Be 'test-container'
+            $database.Backend | Should -Be 'Docker'
+            $database.IsDocker | Should -BeTrue
+            $database.DataSource | Should -Be 'localhost'
+            $database.ConnectionString | Should -Be 'Data Source=localhost;TrustServerCertificate=True;Initial Catalog=test-database'
+            [object]::ReferenceEquals($database.InstanceConnection, $instanceConnection) | Should -BeTrue
+            [object]::ReferenceEquals($database.Connection, $databaseConnection) | Should -BeTrue
+            $instance.Name | Should -Be 'test-container'
+            $instance.Backend | Should -Be 'Docker'
+            $instance.ConnectionString | Should -Be 'Data Source=localhost;TrustServerCertificate=True'
+            $instance.PSObject.Properties['InstanceName'] | Should -BeNullOrEmpty
+            Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Text -eq 'DROP DATABASE [test-database]' -and
+                [object]::ReferenceEquals($Connection, $instanceConnection)
+            }
+            Should -Invoke Remove-DockerInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                [object]::ReferenceEquals($Server, $instance) -and $Server.Name -eq 'test-container'
+            }
+        }
+
         It 'overwrites conflicting fixture metadata for an unconnected database' {
             # Arrange
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
@@ -689,6 +738,45 @@ Describe New-Database {
                 $instanceConnectionState | Should -Be 'Open'
                 $connection.State | Should -Be 'Closed'
                 $instanceConnection.State | Should -Be 'Closed'
+            }
+        }
+
+        Context Docker -Tag Docker -Skip:( -Not ( Test-SqlTestDocker )) {
+            BeforeAll {
+                $Instance = New-SqlTestInstance -Backend Docker -ErrorAction Stop
+            }
+
+            AfterAll {
+                if ( $Instance ) {
+                    $Instance | Remove-SqlTestInstance -ErrorAction Stop
+                }
+            }
+
+            AfterEach {
+                if ( $VerificationConnection ) {
+                    Disconnect-TSqlInstance -Connection $VerificationConnection
+                }
+                if ( $Database ) {
+                    $Database | Remove-SqlTestDatabase -ErrorAction Continue
+                }
+            }
+
+            It 'creates, queries, and removes a connected database on a Docker instance' {
+                # Act
+                $Database = $Instance | New-SqlTestDatabase -Connected -ErrorAction Stop
+                $DatabaseName = $Database.Name
+                $queryResult = Invoke-TSqlCommand -Connection $Database.Connection -Text 'SELECT 1' -ErrorAction Stop
+                $Database | Remove-SqlTestDatabase -ErrorAction Stop
+                $Database = $null
+                $VerificationConnection = Connect-TSqlInstance -ConnectionString $Instance.ConnectionString -ErrorAction Stop
+                $databaseExists = Invoke-TSqlCommand -Connection $VerificationConnection `
+                    -Text "SELECT CASE WHEN DB_ID(N'$DatabaseName') IS NULL THEN 0 ELSE 1 END AS Column1" `
+                    -ErrorAction Stop
+
+                # Assert
+                $DatabaseName | Should -Not -Be $Instance.Name
+                $queryResult.Column1 | Should -Be 1
+                $databaseExists.Column1 | Should -Be 0
             }
         }
 

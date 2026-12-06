@@ -142,10 +142,10 @@ function New-Database {
                 }
             }
 
-            # Build database metadata on a copy without changing the instance.
-            $Database = $Instance.PsObject.Copy()
-            $Database | Add-Member InstanceName $Database.Name -Force
-            $Database.Name = $Name
+            # Project provider metadata onto a writable wrapper without changing the instance.
+            $Database = $Instance | Select-Object -Property *
+            $Database | Add-Member -NotePropertyName InstanceName -NotePropertyValue $Instance.Name -Force
+            $Database | Add-Member -NotePropertyName Name -NotePropertyValue $Name -Force
 
             # Leave SQL output and errors to the caller's PowerShell preferences.
             Invoke-TSqlCommand "CREATE DATABASE [$Name]" -Connection $localInstanceConnection
