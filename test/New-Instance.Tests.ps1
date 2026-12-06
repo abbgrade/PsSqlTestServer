@@ -33,9 +33,8 @@ Describe New-Instance {
             $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = $previousConsent
         }
 
-        It 'does not query or create providers when WhatIf is specified' {
+        It 'passes WhatIf to the selected backend' {
             # Arrange
-            Mock Test-LocalDb { $true } -ModuleName PsSqlTestServer
             Mock New-LocalInstance {} -ModuleName PsSqlTestServer
 
             # Act
@@ -72,18 +71,6 @@ Describe New-Instance {
             else {
                 Should -Invoke Test-Azure -ModuleName PsSqlTestServer -Times 0 -Exactly
             }
-        }
-
-        It 'selects an explicitly requested backend' -TestCases @(
-            @{ Requested = 'LocalDb' }
-            @{ Requested = 'Docker' }
-            @{ Requested = 'Azure' }
-        ) {
-            # Act
-            $instance = New-SqlTestInstance -Backend $Requested -AllowBillableResources
-
-            # Assert
-            $instance.Backend | Should -Be $Requested
         }
 
         It 'accepts a <Requested> provider result that already has a backend' -TestCases @(

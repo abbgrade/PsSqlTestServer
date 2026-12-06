@@ -105,7 +105,7 @@ Accept wildcard characters: False
 ```
 
 ### -ProgressAction
-Controls how PowerShell responds to progress updates during the command.
+{{ Fill ProgressAction Description }}
 
 ```yaml
 Type: ActionPreference

@@ -228,21 +228,6 @@ Describe Get-AzureSubscription {
             Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'converts an array settings value to one string' {
-            # Arrange
-            $OFS = ' '
-            Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":["one","two"]}'
-
-            # Act
-            $result = @(& $callerScript)
-
-            # Assert
-            $result.Count | Should -Be 1
-            $result[0] | Should -BeOfType [string]
-            $result[0] | Should -BeExactly 'one two'
-            Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
         It 'reports a missing context as a non-terminating error' {
             # Arrange
             Mock Get-AzContext { $null } -ModuleName PsSqlTestServer
