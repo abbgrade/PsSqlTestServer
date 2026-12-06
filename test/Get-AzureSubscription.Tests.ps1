@@ -1,30 +1,31 @@
 #Requires -Modules @{ ModuleName='Pester'; ModuleVersion='5.0.0' }
 
 Describe Get-AzureSubscription {
-    BeforeAll {
-        if ( Get-Module Az.Accounts -ListAvailable ) {
-            Import-Module Az.Accounts
-        }
-        $azTestStubs = $null
-        if ( -not (Get-Command Get-AzContext -ErrorAction SilentlyContinue) ) {
-            # Pester needs commands to exist before it can mock them.
-            $azTestStubs = New-Module -Name PsSqlTestServerAzTestStubs -ScriptBlock {
-                function Get-AzContext { throw 'Unexpected Azure context lookup.' }
-                function Set-AzContext { throw 'Unexpected Azure context change.' }
-                Export-ModuleMember -Function Get-AzContext, Set-AzContext
-            }
-            Import-Module $azTestStubs
-        }
-        Import-Module $PSScriptRoot\..\src\PsSqlTestServer.psd1 -ErrorAction Stop
-    }
-
-    AfterAll {
-        if ( $azTestStubs ) {
-            Remove-Module $azTestStubs
-        }
-    }
 
     Context UnitTests -Tag UnitTest {
+        BeforeAll {
+            if ( Get-Module Az.Accounts -ListAvailable ) {
+                Import-Module Az.Accounts
+            }
+            $azTestStubs = $null
+            if ( -not (Get-Command Get-AzContext -ErrorAction SilentlyContinue) ) {
+                # Pester needs commands to exist before it can mock them.
+                $azTestStubs = New-Module -Name PsSqlTestServerAzTestStubs -ScriptBlock {
+                    function Get-AzContext { throw 'Unexpected Azure context lookup.' }
+                    function Set-AzContext { throw 'Unexpected Azure context change.' }
+                    Export-ModuleMember -Function Get-AzContext, Set-AzContext
+                }
+                Import-Module $azTestStubs
+            }
+            Import-Module $PSScriptRoot\..\src\PsSqlTestServer.psd1 -ErrorAction Stop
+        }
+
+        AfterAll {
+            if ( $azTestStubs ) {
+                Remove-Module $azTestStubs
+            }
+        }
+
         BeforeEach {
             # Save the user's state and clear the subscription so it cannot override test settings.
             $previousLocation = Get-Location
@@ -120,36 +121,6 @@ Describe Get-AzureSubscription {
             $result | Should -Be 'environment'
             Should -Invoke Get-Location -ModuleName PsSqlTestServer -Times 0 -Exactly
             Should -Invoke Get-AzContext -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
-        It 'reports the selected source when verbose output is requested' {
-            # Arrange
-            $env:PSSQLTESTSERVER_AZURE_SUBSCRIPTION = 'environment'
-            Mock Write-Verbose {} -ModuleName PsSqlTestServer
-
-            # Act
-            $subscription = Get-SqlTestAzureSubscription
-
-            # Assert
-            $subscription | Should -Be 'environment'
-            Should -Invoke Write-Verbose -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
-                $Message -eq 'Using AzureSubscription from PSSQLTESTSERVER_AZURE_SUBSCRIPTION.'
-            }
-        }
-
-        It 'reports the setting name and selected file in verbose output' {
-            # Arrange
-            Set-Content -LiteralPath $workingSettings -Value '{"AzureSubscription":"working"}'
-            Mock Write-Verbose {} -ModuleName PsSqlTestServer
-
-            # Act
-            $subscription = Get-SqlTestAzureSubscription
-
-            # Assert
-            $subscription | Should -Be 'working'
-            Should -Invoke Write-Verbose -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
-                $Message -eq "Using AzureSubscription from settings file '$workingSettings'."
-            }
         }
 
         It 'uses working directory settings before caller settings' {

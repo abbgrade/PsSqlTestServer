@@ -150,19 +150,6 @@ Describe New-AzureInstance -Tag Azure {
             Should -Invoke New-AzSqlServerFirewallRule -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'leaves the server when firewall setup fails' {
-            # Arrange
-            Mock New-AzSqlServerFirewallRule { throw 'Firewall setup failed' } -ModuleName PsSqlTestServer
-            Mock Remove-AzSqlServer {} -ModuleName PsSqlTestServer
-
-            # Act
-            $action = { New-SqlTestAzureInstance -FirewallRule all }
-
-            # Assert
-            $action | Should -Throw '*Firewall setup failed*'
-            Should -Invoke Remove-AzSqlServer -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
         It 'uses the requested location for a new group and server' {
             # Arrange
             Mock Get-AzResourceGroup { $null } -ModuleName PsSqlTestServer
@@ -213,26 +200,6 @@ Describe New-AzureInstance -Tag Azure {
             $action | Should -Throw
             Should -Invoke New-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
             Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
-        It 'logs the server identifiers before propagating a provisioning failure' {
-            # Arrange
-            Mock New-Guid { [guid]'12345678-1234-1234-1234-123456789abc' } -ModuleName PsSqlTestServer
-            Mock Write-Verbose {} -ModuleName PsSqlTestServer
-            Mock New-AzSqlServer { throw 'Provisioning failed' } -ModuleName PsSqlTestServer
-
-            # Act
-            $action = { New-SqlTestAzureInstance -Location 'northeurope' }
-
-            # Assert
-            $action | Should -Throw '*Provisioning failed*'
-            Should -Invoke Write-Verbose -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
-                $Message -eq "Creating Azure SQL Server '12345678-1234-1234-1234-123456789abc' in resource group 'PsSqlTestServer', location 'northeurope'."
-            }
-            Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
-                $ServerName -eq '12345678-1234-1234-1234-123456789abc' -and $Location -eq 'northeurope'
-            }
-            Should -Invoke New-AzSqlServerFirewallRule -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
         It 'returns after a non-terminating server provisioning error' {

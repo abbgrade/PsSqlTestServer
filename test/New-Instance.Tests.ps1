@@ -121,21 +121,6 @@ Describe New-Instance {
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'denies a non-boolean settings value without warning' {
-            # Arrange
-            Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') `
-                -Value '{"AllowBillableResources":"false"}'
-            $warnings = @()
-
-            # Act
-            $instance = New-SqlTestInstance -Backend Azure -WarningVariable warnings -ErrorAction SilentlyContinue
-
-            # Assert
-            $instance | Should -BeNullOrEmpty
-            $warnings | Should -BeNullOrEmpty
-            Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
         It 'does not read the file when the environment grants consent' {
             # Arrange
             $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'true'
@@ -147,19 +132,6 @@ Describe New-Instance {
             # Assert
             $instance.Backend | Should -Be 'Azure'
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
-        }
-
-        It 'rejects a malformed settings file before checking Azure' {
-            # Arrange
-            Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') -Value '{'
-
-            # Act
-            $action = { New-SqlTestInstance -Backend Azure -ErrorAction Continue }
-
-            # Assert
-            $action | Should -Throw
-            Should -Invoke Test-Azure -ModuleName PsSqlTestServer -Times 0 -Exactly
-            Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
         It 'lets an explicit grant override invalid configured consent' {

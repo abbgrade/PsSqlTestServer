@@ -26,11 +26,13 @@ Describe Clear-LocalInstance {
     }
 
     Context IntegrationTests -Tag IntegrationTest {
-        Context LocalInstance {
+        Context LocalInstance -Skip:( -Not ( Test-SqlTestLocalDb )  ) {
+            BeforeAll {
+                Import-Module PsSqlLocalDb -MinimumVersion 0.6.0 -ErrorAction Stop
+            }
+
             BeforeEach {
                 $Instance = @((New-SqlTestLocalInstance), (New-SqlTestLocalInstance))
-
-                Import-Module PsSqlLocalDb -MinimumVersion 0.6.0 -ErrorAction Stop
             }
 
             AfterEach {
