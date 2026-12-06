@@ -28,6 +28,7 @@ Describe New-AzureInstance -Tag Azure {
             Mock New-AzResourceGroup { @{ ResourceGroupName = 'PsSqlTestServer'; Location = $Location } } -ModuleName PsSqlTestServer
             Mock New-AzSqlServer { [pscustomobject]@{ FullyQualifiedDomainName = 'server.example.com'; ServerName = 'test' } } -ModuleName PsSqlTestServer
             Mock New-AzSqlServerFirewallRule {} -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlServer {} -ModuleName PsSqlTestServer
         }
 
         It 'uses the specified location for a server in an existing group' {
@@ -39,6 +40,7 @@ Describe New-AzureInstance -Tag Azure {
 
             # Assert
             $instance.DataSource | Should -Be 'server.example.com'
+            $instance.Backend | Should -Be 'Azure'
             $instance.ConnectionString | Should -Be 'Data Source=server.example.com;Connect Timeout=30;Authentication=Active Directory Integrated'
             Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter { $Location -eq $location }
             Should -Invoke New-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
@@ -148,6 +150,19 @@ Describe New-AzureInstance -Tag Azure {
             Should -Invoke New-AzSqlServerFirewallRule -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
+        It 'leaves the server when firewall setup fails' {
+            # Arrange
+            Mock New-AzSqlServerFirewallRule { throw 'Firewall setup failed' } -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlServer {} -ModuleName PsSqlTestServer
+
+            # Act
+            $action = { New-SqlTestAzureInstance -FirewallRule all }
+
+            # Assert
+            $action | Should -Throw '*Firewall setup failed*'
+            Should -Invoke Remove-AzSqlServer -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
         It 'uses the requested location for a new group and server' {
             # Arrange
             Mock Get-AzResourceGroup { $null } -ModuleName PsSqlTestServer
@@ -172,7 +187,7 @@ Describe New-AzureInstance -Tag Azure {
             # Assert
             $instance | Should -BeNullOrEmpty
             $errors.Count | Should -Be 1
-            $errors[0].ToString() | Should -BeLike "*Resource group 'PsSqlTestServer' does not exist. Specify -Location to create it.*"
+            $errors[0].ToString() | Should -BeLike "*Resource group 'PsSqlTestServer' does not exist. Create it first or call New-SqlTestAzureInstance with -Location.*"
             Should -Invoke New-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
             Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
@@ -185,7 +200,7 @@ Describe New-AzureInstance -Tag Azure {
             $action = { New-SqlTestAzureInstance -ErrorAction Stop }
 
             # Assert
-            $action | Should -Throw "*Resource group 'PsSqlTestServer' does not exist. Specify -Location to create it.*"
+            $action | Should -Throw "*Resource group 'PsSqlTestServer' does not exist. Create it first or call New-SqlTestAzureInstance with -Location.*"
             Should -Invoke New-AzResourceGroup -ModuleName PsSqlTestServer -Times 0 -Exactly
             Should -Invoke New-AzSqlServer -ModuleName PsSqlTestServer -Times 0 -Exactly
         }

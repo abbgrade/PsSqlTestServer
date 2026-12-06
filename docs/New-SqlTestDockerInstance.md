@@ -19,7 +19,7 @@ New-SqlTestDockerInstance [-DockerContainerName <String>] [-ServerAdminPassword 
 ```
 
 ## DESCRIPTION
-Creates a Docker container with SQL Server and returns an object with connection metadata.
+Creates a Docker container with SQL Server and returns an object with Backend and connection metadata.
 Requires Docker,
 the psdocker module, and acceptance of the Microsoft SQL Server EULA.
 

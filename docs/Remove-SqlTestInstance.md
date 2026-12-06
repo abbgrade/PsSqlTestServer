@@ -19,6 +19,10 @@ Remove-SqlTestInstance -Instance <Object> [-ProgressAction <ActionPreference>] [
 
 ## DESCRIPTION
 Removes a SQL Server instance created by New-SqlTestInstance, using its provider-specific removal command.
+Azure servers must have Backend = Azure and RemoveServer = True.
+This marker is metadata, not an authorization
+control.
+The resource group is not removed.
 
 ## EXAMPLES
 

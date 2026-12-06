@@ -7,6 +7,10 @@ applyTo: "**/*.ps1, **/*.psm1"
 ## Function design
 
 - Prefer simple, direct functions and existing cmdlets over defensive checks or intermediate variables that are not required by the contract.
+- Before adding a command for configuration or management, check whether existing commands or documented manual configuration already meet the requirement; add a new public command only when it provides a needed capability.
+- Share genuinely common operations, but keep caller-specific policy in the caller when a generic helper would otherwise need modes or extra parameters solely to reconcile different contracts.
+- Handle providers uniformly when their behavior is the same; avoid separate branches solely for diagnostic wording.
+- Have a helper return the result its callers need, and call it directly rather than adding a pass-through wrapper. Avoid parameters for values the helper can derive from existing inputs.
 - Prefer PowerShell-native syntax and commands over .NET methods when they are shorter or clearer and preserve the required behavior.
 - Rely on output guarantees enforced by called commands instead of repeating type or count checks; handle missing output and errors when needed.
 - Prefer direct casts and simple truthiness checks when they meet the contract; add stricter validation only when invalid values must be rejected.
@@ -14,11 +18,15 @@ applyTo: "**/*.ps1, **/*.psm1"
 - Use parameter sets for incompatible parameters; when a function also supports a parameterless invocation, make its default parameter set explicit. Preserve existing call forms, and require an explicit choice before introducing resource creation into a previously non-creating invocation. Use a `switch` on `$PSCmdlet.ParameterSetName` when it clarifies handling of distinct sets.
 - When explicit parameters and ambient configuration are alternatives, prefer explicitly supplied parameters unless the contract specifies another order.
 - Prefer returning a command pipeline directly when no further processing is needed. Let cmdlets report their own errors; do not add `-ErrorVariable` or catch blocks unless the function needs to handle the failure explicitly.
+- Reuse existing connection commands and provider capabilities rather than constructing client objects or duplicating connection logic.
+- Do not add defensive status checks for simple commands when success can reasonably be assumed. Do not rely on `$?` to detect all non-terminating errors from functions that also return output.
+- Do not add automatic rollback solely because a command creates resources. Preserve existing failure behavior unless the task requires a change; document resources that may remain after resource-creation errors and require manual removal.
 
 ## Output and errors
 
 - Document behavior users need to know; omit boilerplate that merely repeats standard common-parameter behavior.
-- When a function cannot continue after a failure, report it with `Write-Error` without specifying `-ErrorAction`, then `return`. Reserve `-ErrorAction Stop` and `throw` for exceptional cases that require terminating errors; consider errors that can accompany partial output.
+- Avoid specifying `-ErrorAction` or using `throw` in functions. When a function cannot continue after a failure, report it with `Write-Error` without specifying `-ErrorAction`, then `return`. Use terminating errors only when an exceptional case requires them; consider errors that can accompany partial output.
+- Do not pass `-ErrorAction $ErrorActionPreference` to a command that already inherits that preference. Verify inheritance across relevant scopes and module boundaries before removing forwarding or relying on it; enforce termination when a contract requires a failure to stop further processing.
 
 ## Documentation
 

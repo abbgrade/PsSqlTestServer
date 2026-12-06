@@ -26,6 +26,7 @@ Describe New-AzureDatabase -Tag Azure {
             $database = New-SqlTestAzureDatabase -CreateServer
 
             # Assert
+            $database.Backend | Should -Be 'Azure'
             $database.RemoveServer | Should -BeTrue
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
                 -not $Subscription
@@ -69,7 +70,9 @@ Describe New-AzureDatabase -Tag Azure {
             # Arrange
             Mock New-AzSqlDatabase {
                 [pscustomobject]@{
-                    DatabaseName = 'test-database'
+                    DatabaseName = $DatabaseName
+                    ResourceGroupName = 'PsSqlTestServer'
+                    ServerName = 'test-server'
                 }
             } -ModuleName PsSqlTestServer
             $server = [pscustomobject]@{
@@ -79,13 +82,158 @@ Describe New-AzureDatabase -Tag Azure {
             }
 
             # Act
-            $database = New-SqlTestAzureDatabase -Server $server
+            $database = New-SqlTestAzureDatabase -Server $server -Name 'named-database'
 
             # Assert
+            $database.Backend | Should -Be 'Azure'
             $database.DataSource | Should -Be 'server.example.com'
-            $database.InitialCatalog | Should -Be 'test-database'
+            $database.InitialCatalog | Should -Be 'named-database'
             $database.ConnectTimeout | Should -Be 30
-            $database.ConnectionString | Should -Be 'Data Source=server.example.com;Connect Timeout=30;Initial Catalog=test-database'
+            $database.ConnectionString | Should -Be 'Data Source=server.example.com;Connect Timeout=30;Initial Catalog=named-database'
+            Should -Invoke New-AzSqlDatabase -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $DatabaseName -eq 'named-database'
+            }
+        }
+
+        It 'uses the Azure SQL scoped token from the current context' {
+            # Arrange
+            Mock New-AzSqlDatabase { [pscustomobject]@{ DatabaseName = 'test-database' } } -ModuleName PsSqlTestServer
+            Mock Get-AzAccessToken {
+                [pscustomobject]@{ Token = ConvertTo-SecureString 'test-token' -AsPlainText -Force }
+            } -ModuleName PsSqlTestServer
+            $databaseConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+            Mock Connect-TSqlInstance { $databaseConnection } -ModuleName PsSqlTestServer
+            Mock Test-TSqlConnection { $true } -ModuleName PsSqlTestServer
+            $server = [pscustomobject]@{
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+                FullyQualifiedDomainName = 'server.example.com'
+            }
+
+            # Act
+            $database = New-SqlTestAzureDatabase -Server $server -Connected
+
+            # Assert
+            $database.Connection | Should -Be $databaseConnection
+            Should -Invoke Get-AzAccessToken -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $ResourceUrl -eq 'https://database.windows.net/'
+            }
+            Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $AccessToken -eq 'test-token'
+            }
+        }
+
+        It 'leaves the database when token acquisition returns no token' {
+            # Arrange
+            Mock New-AzSqlDatabase { [pscustomobject]@{ DatabaseName = 'test-database' } } -ModuleName PsSqlTestServer
+            Mock Get-AzAccessToken { [pscustomobject]@{ Token = $null } } -ModuleName PsSqlTestServer
+            Mock Connect-TSqlInstance {} -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlDatabase {} -ModuleName PsSqlTestServer
+            $server = [pscustomobject]@{
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+                FullyQualifiedDomainName = 'server.example.com'
+            }
+            $errors = @()
+
+            # Act
+            $database = New-SqlTestAzureDatabase -Server $server -Connected -ErrorAction Continue -ErrorVariable errors
+
+            # Assert
+            $database | Should -BeNullOrEmpty
+            $errors[0] | Should -BeLike '*Failed to acquire an Azure SQL access token*'
+            Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Remove-AzSqlDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'leaves the database after a non-terminating connection error' {
+            # Arrange
+            Mock New-AzSqlDatabase {
+                [pscustomobject]@{ DatabaseName = 'test-database' }
+            } -ModuleName PsSqlTestServer
+            Mock Get-AzureSqlAccessToken { 'test-token' } -ModuleName PsSqlTestServer
+            Mock Connect-TSqlInstance { Write-Error 'Connection failed' } -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlDatabase {} -ModuleName PsSqlTestServer
+            $server = [pscustomobject]@{
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+                FullyQualifiedDomainName = 'server.example.com'
+            }
+            $errors = @()
+
+            # Act
+            $database = New-SqlTestAzureDatabase -Server $server -Connected -ErrorAction Continue -ErrorVariable errors
+
+            # Assert
+            $database | Should -BeNullOrEmpty
+            $errors | Should -Not -BeNullOrEmpty
+            $errors[0] | Should -BeLike '*Connection failed*'
+            Should -Invoke Remove-AzSqlDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'skips connection and leaves the database after a non-terminating token error' {
+            # Arrange
+            Mock New-AzSqlDatabase { [pscustomobject]@{ DatabaseName = 'test-database' } } -ModuleName PsSqlTestServer
+            Mock Get-AzureSqlAccessToken { Write-Error 'Token acquisition failed' } -ModuleName PsSqlTestServer
+            Mock Connect-TSqlInstance {} -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlDatabase {} -ModuleName PsSqlTestServer
+            $server = [pscustomobject]@{
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+                FullyQualifiedDomainName = 'server.example.com'
+            }
+            $errors = @()
+
+            # Act
+            $database = New-SqlTestAzureDatabase -Server $server -Connected -ErrorAction Continue -ErrorVariable errors
+
+            # Assert
+            $database | Should -BeNullOrEmpty
+            $errors[0] | Should -BeLike '*Token acquisition failed*'
+            Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Remove-AzSqlDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'propagates a terminating setup error when Continue is requested' {
+            # Arrange
+            Mock New-AzSqlDatabase { [pscustomobject]@{ DatabaseName = 'test-database' } } -ModuleName PsSqlTestServer
+            Mock Get-AzureSqlAccessToken { throw 'Token acquisition failed' } -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlDatabase {} -ModuleName PsSqlTestServer
+            $server = [pscustomobject]@{
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+                FullyQualifiedDomainName = 'server.example.com'
+            }
+            # Act
+            $action = { New-SqlTestAzureDatabase -Server $server -Connected -ErrorAction Continue }
+
+            # Assert
+            $action | Should -Throw '*Token acquisition failed*'
+            Should -Invoke Remove-AzSqlDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'leaves its newly created server and database when metadata setup fails' {
+            # Arrange
+            Mock New-AzureInstance {
+                [pscustomobject]@{
+                    ServerName = 'test-server'
+                    ResourceGroupName = 'test-group'
+                    FullyQualifiedDomainName = 'server.example.com'
+                }
+            } -ModuleName PsSqlTestServer
+            Mock New-AzSqlDatabase {
+                [pscustomobject]@{ DatabaseName = 'test-database'; DataSource = 'existing-value' }
+            } -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlDatabase {} -ModuleName PsSqlTestServer
+            Mock Remove-AzSqlServer {} -ModuleName PsSqlTestServer
+
+            # Act
+            $action = { New-SqlTestAzureDatabase -CreateServer -ErrorAction Stop }
+
+            # Assert
+            $action | Should -Throw
+            Should -Invoke Remove-AzSqlDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Remove-AzSqlServer -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
         It 'returns after a non-terminating database creation error' {

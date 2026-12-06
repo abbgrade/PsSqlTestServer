@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-11-29
+
+### Added
+
+- Added `Test-SqlTestBackend`, with `-Backend` and `-ExcludeBackend`, to check generic SQL backend eligibility without provisioning resources.
+- `New-SqlTestInstance` and `New-SqlTestDatabase` accept billable-resource consent from an environment variable or settings file.
+- `New-SqlTestInstance` can automatically select Azure when local providers are unavailable and consent is granted.
+
+### Changed
+
+- `New-SqlTestDatabase` requires an instance with a recognized `Backend`; provider-specific instance commands now return this metadata.
+- `New-SqlTestDatabase -Connected` can open its own local instance connection. `Remove-SqlTestDatabase` disposes module-owned local connections while leaving an unflagged caller-supplied instance connection open.
+- `Remove-SqlTestDatabase` accepts backend, connection, and cleanup metadata as parameters and identifies Azure databases by `Backend` rather than server metadata.
+- `New-SqlTestAzureDatabase` returns `Backend = Azure` for generic database removal.
+- A nonempty `PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES` value takes precedence over settings-file consent; invalid environment values, non-Boolean file values, and non-object roots deny consent without warnings.
+- `New-SqlTestInstance` supports backend selection and exclusions, with explicit opt-in for Azure; `Remove-SqlTestInstance` removes Azure servers marked with `RemoveServer`.
+- `New-SqlTestAzureDatabase` now supports a custom database name and returning an authenticated database connection.
+- `New-SqlTestDatabase` and `Remove-SqlTestDatabase` support Azure databases, with explicit billing opt-in for creation.
+- Database removal closes the database connection while leaving the separate instance connection open.
+- `Remove-SqlTestDatabase` reports the removal target and connection closure in verbose output.
+- Azure resources may remain after setup errors and must be removed when no longer needed.
+
+### Fixed
+
+- `New-SqlTestDatabase -Connected` now supports Docker instances whose container `Name` property is read-only without changing the original instance.
+
 ## [1.10.0] - 2026-11-29
 
 ### Changed

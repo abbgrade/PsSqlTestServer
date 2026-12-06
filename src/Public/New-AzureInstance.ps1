@@ -6,11 +6,13 @@ function New-AzureInstance {
     Creates an Azure SQL Server and returns its connection parameters.
 
     .DESCRIPTION
-    Creates a server in the PsSqlTestServer resource group and returns an object with connection metadata.
+    Creates a server in the PsSqlTestServer resource group and returns an object with Backend and connection metadata.
     If no location is specified, the existing resource group's location is used. A location is required when
     the resource group does not exist. When Subscription is omitted, resolves it from the test subscription
     settings or the current Azure context. Requires Az modules, an authenticated Azure context, and permission to
     create Azure SQL resources.
+    If an error occurs, Azure resources may remain and incur charges. Check the subscription for resources created by
+    this command and remove them when they are no longer needed.
 
     .EXAMPLE
     PS> Connect-AzAccount
@@ -85,7 +87,7 @@ function New-AzureInstance {
     $ResourceGroup = Get-AzResourceGroup -Name 'PsSqlTestServer' -ErrorAction SilentlyContinue
     if ( -not $ResourceGroup ) {
         if ( -not $Location ) {
-            Write-Error -Message "Resource group 'PsSqlTestServer' does not exist. Specify -Location to create it."
+            Write-Error -Message "Resource group 'PsSqlTestServer' does not exist. Create it first or call New-SqlTestAzureInstance with -Location."
             return
         }
         Write-Verbose "Creating resource group 'PsSqlTestServer' in location '$Location'."
@@ -134,6 +136,7 @@ function New-AzureInstance {
         }
     }
 
+    $Server | Add-Member Backend Azure -Force
     $Server | Add-Member DataSource $Server.FullyQualifiedDomainName
     $Server | Add-Member ConnectTimeout 30
     $Server | Add-Member ConnectionString ( New-SqlConnectionString `

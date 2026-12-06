@@ -8,6 +8,7 @@ function Get-AzureSubscription {
     then .PsSqlTestServer.settings.json in the current directory, calling script's directory, or $HOME.
     If none is configured, uses the current Az context's subscription ID.
     Settings values are converted to a single string without validation. Non-terminating errors may accompany a result.
+    If the explicit settings file is not found after parameter validation, reports an error without using the Az context.
     Does not change the Azure context or create resources.
 
     .EXAMPLE
@@ -37,36 +38,31 @@ function Get-AzureSubscription {
         [System.IO.DirectoryInfo] $Directory
     )
 
-    $settingsPath = $null
+    $settingParameters = @{
+        Name = 'AzureSubscription'
+    }
     switch ( $PSCmdlet.ParameterSetName ) {
         Subscription {
             Write-Verbose 'Using the explicitly specified Azure subscription.'
             return $Subscription
         }
         Directory {
-            $settingsPath = Join-Path -Path $Directory -ChildPath '.PsSqlTestServer.settings.json'
+            $settingParameters.SearchDirectory = @($Directory)
         }
         Automatic {
-            $environmentSubscription = [Environment]::GetEnvironmentVariable('PSSQLTESTSERVER_AZURE_SUBSCRIPTION')
-            if ( $environmentSubscription ) {
-                Write-Verbose 'Using Azure subscription from PSSQLTESTSERVER_AZURE_SUBSCRIPTION.'
-                return $environmentSubscription
-            }
-
-            $location = Get-Location
-            foreach ( $candidateDirectory in @($location.Path, $MyInvocation.PSScriptRoot, $HOME) ) {
-                $candidate = Join-Path -Path $candidateDirectory -ChildPath '.PsSqlTestServer.settings.json'
-                if ( Test-Path -LiteralPath $candidate ) {
-                    $settingsPath = $candidate
-                    break
-                }
-            }
+            $settingParameters.EnvironmentVariable = 'PSSQLTESTSERVER_AZURE_SUBSCRIPTION'
+            $settingParameters.CallerDirectory = $MyInvocation.PSScriptRoot
         }
     }
 
-    if ( $settingsPath ) {
-        Write-Verbose "Using Azure subscription from settings file '$settingsPath'."
-        return [string] (Get-Content -Path $settingsPath -Raw | ConvertFrom-Json).AzureSubscription
+    $setting = Get-Setting @settingParameters
+    if ( $setting ) {
+        return [string] $setting.Value
+    }
+
+    if ( $PSCmdlet.ParameterSetName -eq 'Directory' ) {
+        Write-Error -Message "No Azure test settings file was found in '$Directory'."
+        return
     }
 
     $context = Get-AzContext
