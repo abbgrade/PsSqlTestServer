@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `New-SqlTestDatabase` requires an instance with a recognized `Backend`; provider-specific instance commands now return this metadata.
+- `New-SqlTestDatabase -Connected` can open its own local instance connection. `Remove-SqlTestDatabase` disposes module-owned local connections while leaving an unflagged caller-supplied instance connection open.
+- `Remove-SqlTestDatabase` accepts backend, connection, and cleanup metadata as parameters and identifies Azure databases by `Backend` rather than server metadata.
+- `New-SqlTestAzureDatabase` returns `Backend = Azure` for generic database removal.
 - A nonempty `PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES` value takes precedence over settings-file consent; invalid environment values, non-Boolean file values, and non-object roots deny consent without warnings.
 - `New-SqlTestInstance` supports backend selection and exclusions, with explicit opt-in for Azure; `Remove-SqlTestInstance` removes Azure servers marked with `RemoveServer`.
 - `New-SqlTestAzureDatabase` now supports a custom database name and returning an authenticated database connection.

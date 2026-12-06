@@ -86,7 +86,6 @@ function New-Instance {
     }
 
     if ( $instance ) {
-        $instance | Add-Member Backend $selectedBackend
         if ( $selectedBackend -eq 'Azure' ) {
             $instance | Add-Member RemoveServer $true
         }

@@ -10,7 +10,8 @@ function New-AzureDatabase {
     Azure context. Use -CreateServer to create a server as well; its subscription is resolved from the test
     subscription settings or the current Azure context when -Subscription is omitted. When creating a server,
     the returned database has a RemoveServer property that allows Remove-SqlTestAzureDatabase to remove the server too.
-    Use -Name to choose the database name and -Connected to open and return a database connection.
+    The returned database includes Backend = Azure. Use -Name to choose the database name and -Connected to open and
+    return a database connection.
     If an error occurs, Azure resources may remain and incur charges. Check the subscription for resources created by
     this command and remove them when they are no longer needed.
 
@@ -106,6 +107,7 @@ function New-AzureDatabase {
         $metadata.RemoveServer = $true
     }
     $Database | Add-Member -NotePropertyMembers $metadata
+    $Database | Add-Member Backend Azure -Force
 
     if ( $Connected.IsPresent ) {
         $accessToken = Get-AzureSqlAccessToken

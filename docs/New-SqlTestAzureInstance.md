@@ -18,7 +18,7 @@ New-SqlTestAzureInstance [[-Subscription] <String>] [[-FirewallRule] <String>] [
 ```
 
 ## DESCRIPTION
-Creates a server in the PsSqlTestServer resource group and returns an object with connection metadata.
+Creates a server in the PsSqlTestServer resource group and returns an object with Backend and connection metadata.
 If no location is specified, the existing resource group's location is used.
 A location is required when
 the resource group does not exist.

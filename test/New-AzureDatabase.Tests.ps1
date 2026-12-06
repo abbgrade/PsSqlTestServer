@@ -26,6 +26,7 @@ Describe New-AzureDatabase -Tag Azure {
             $database = New-SqlTestAzureDatabase -CreateServer
 
             # Assert
+            $database.Backend | Should -Be 'Azure'
             $database.RemoveServer | Should -BeTrue
             Should -Invoke New-AzureInstance -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
                 -not $Subscription
@@ -84,6 +85,7 @@ Describe New-AzureDatabase -Tag Azure {
             $database = New-SqlTestAzureDatabase -Server $server -Name 'named-database'
 
             # Assert
+            $database.Backend | Should -Be 'Azure'
             $database.DataSource | Should -Be 'server.example.com'
             $database.InitialCatalog | Should -Be 'named-database'
             $database.ConnectTimeout | Should -Be 30

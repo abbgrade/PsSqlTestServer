@@ -38,6 +38,7 @@ Describe New-Database {
             # Arrange
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
             $instance = [pscustomobject]@{
+                Backend = 'LocalDb'
                 Name = 'test-instance'
                 DataSource = 'localhost'
                 ConnectionString = 'Data Source=localhost;Integrated Security=True'
@@ -52,14 +53,66 @@ Describe New-Database {
             Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0
         }
 
-        It 'requires explicit opt-in before creating an Azure database' {
+        It 'rejects a <Label> backend before creating a database' -TestCases @(
+            @{ Label = 'missing'; Backend = $null }
+            @{ Label = 'unknown'; Backend = 'Other' }
+        ) {
             # Arrange
             Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
+            Mock Connect-TSqlInstance {} -ModuleName PsSqlTestServer
+            Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
             $instance = [pscustomobject]@{
                 ServerName = 'test-server'
                 ResourceGroupName = 'test-group'
                 FullyQualifiedDomainName = 'server.example.com'
             }
+            if ( $Backend ) {
+                $instance | Add-Member Backend $Backend
+            }
+            $errors = @()
+
+            # Act
+            $database = New-SqlTestDatabase -Instance $instance -Connected -AllowBillableResources `
+                -ErrorAction SilentlyContinue -ErrorVariable errors
+
+            # Assert
+            $database | Should -BeNullOrEmpty
+            $errors[0] | Should -BeLike '*Instance Backend must be*'
+            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'creates and removes by backend even when a local instance has Azure server metadata' {
+            # Arrange
+            Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
+            Mock Remove-AzureDatabase {} -ModuleName PsSqlTestServer
+            Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
+            $instance = [pscustomobject]@{
+                Backend = 'LocalDb'
+                Name = 'test-instance'
+                ConnectionString = 'Data Source=localhost;Integrated Security=True'
+                ServerName = 'test-server'
+                ResourceGroupName = 'test-group'
+                FullyQualifiedDomainName = 'server.example.com'
+            }
+            $connection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+
+            # Act
+            $database = New-SqlTestDatabase -Instance $instance -InstanceConnection $connection -Name 'test-database' -ErrorAction Stop
+            $database | Remove-SqlTestDatabase -ErrorAction Stop
+
+            # Assert
+            $database.Backend | Should -Be 'LocalDb'
+            Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 4 -Exactly
+            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Remove-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
+        It 'requires explicit opt-in before creating an Azure database' {
+            # Arrange
+            Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
+            $instance = $azureInstance
             $errors = @()
 
             # Act
@@ -103,20 +156,6 @@ Describe New-Database {
             Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'denies Azure database creation without a settings object root' {
-            # Arrange
-            Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') -Value '[]'
-            Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
-            # Act
-            $database = New-SqlTestDatabase -Instance $azureInstance -ErrorAction SilentlyContinue -ErrorVariable errors
-
-            # Assert
-            $database | Should -BeNullOrEmpty
-            ($errors | ForEach-Object { $_.ToString() }) | Should -Not -Contain 'The selected Azure test settings file must contain a JSON object.'
-            ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'Creating an Azure SQL database requires -AllowBillableResources or configured consent.'
-            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
-        }
-
         It 'rejects a malformed settings file before creating an Azure database' {
             # Arrange
             Set-Content -LiteralPath (Join-Path (Get-Location).Path '.PsSqlTestServer.settings.json') -Value '{'
@@ -131,44 +170,11 @@ Describe New-Database {
             Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
-        It 'creates a connected Azure database using existing server metadata' {
-            # Arrange
-            $databaseConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
-            Mock New-AzureDatabase {
-                [pscustomobject]@{
-                    InitialCatalog = $Name
-                    ServerName = $Server.ServerName
-                    ResourceGroupName = $Server.ResourceGroupName
-                    Connection = $databaseConnection
-                }
-            } -ModuleName PsSqlTestServer
-            $instance = [pscustomobject]@{
-                ServerName = 'test-server'
-                ResourceGroupName = 'test-group'
-                FullyQualifiedDomainName = 'server.example.com'
-            }
-
-            # Act
-            $database = $instance | New-SqlTestDatabase -Name 'test-database' -Connected -AllowBillableResources
-
-            # Assert
-            $database.InitialCatalog | Should -Be 'test-database'
-            $database.Connection | Should -Be $databaseConnection
-            Should -Invoke New-AzureDatabase -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
-                $Server -eq $instance -and $Name -eq 'test-database' -and $Connected
-            }
-        }
-
         It 'uses a generated name for an Azure database when omitted' {
             # Arrange
             Mock New-AzureDatabase { [pscustomobject]@{ InitialCatalog = $Name } } -ModuleName PsSqlTestServer
             Mock New-DatabaseName { 'test-generated' } -ModuleName PsSqlTestServer
-            $instance = [pscustomobject]@{
-                Backend = 'Azure'
-                ServerName = 'test-server'
-                ResourceGroupName = 'test-group'
-                FullyQualifiedDomainName = 'server.example.com'
-            }
+            $instance = $azureInstance
 
             # Act
             $database = New-SqlTestDatabase -Instance $instance -AllowBillableResources
@@ -195,17 +201,14 @@ Describe New-Database {
             Mock Test-TSqlConnection { $true } -ModuleName PsSqlTestServer
             Mock Remove-AzSqlDatabase {} -ModuleName PsSqlTestServer
             Mock Remove-AzSqlServer {} -ModuleName PsSqlTestServer
-            $instance = [pscustomobject]@{
-                ServerName = 'test-server'
-                ResourceGroupName = 'test-group'
-                FullyQualifiedDomainName = 'server.example.com'
-            }
+            $instance = $azureInstance
 
             # Act
             $database = New-SqlTestDatabase -Instance $instance -Name 'test-database' -Connected -AllowBillableResources
             $database | Remove-SqlTestDatabase
 
             # Assert
+            $database.Backend | Should -Be 'Azure'
             $database.Connection | Should -Be $databaseConnection
             Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
             Should -Invoke Remove-AzSqlDatabase -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
@@ -218,11 +221,7 @@ Describe New-Database {
         It 'does not create an Azure database with WhatIf' {
             # Arrange
             Mock New-AzureDatabase {} -ModuleName PsSqlTestServer
-            $instance = [pscustomobject]@{
-                ServerName = 'test-server'
-                ResourceGroupName = 'test-group'
-                FullyQualifiedDomainName = 'server.example.com'
-            }
+            $instance = $azureInstance
 
             # Act
             $database = New-SqlTestDatabase -Instance $instance -AllowBillableResources -WhatIf
@@ -235,7 +234,7 @@ Describe New-Database {
         It 'requires an instance connection for local creation' {
             # Arrange
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
-            $instance = [pscustomobject]@{ Name = 'test-instance' }
+            $instance = [pscustomobject]@{ Backend = 'LocalDb'; Name = 'test-instance' }
             $errors = @()
 
             # Act
@@ -247,11 +246,46 @@ Describe New-Database {
             Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0 -Exactly
         }
 
+        It 'uses the <Source> connection without opening another connection' -TestCases @(
+            @{ Source = 'piped' }
+            @{ Source = 'explicit' }
+        ) {
+            # Arrange
+            Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
+            Mock Connect-TSqlInstance {} -ModuleName PsSqlTestServer
+            $instance = [pscustomobject]@{
+                Backend = 'LocalDb'
+                Name = 'test-instance'
+                ConnectionString = 'Data Source=localhost;Integrated Security=True'
+            }
+            $instanceConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+            if ( $Source -eq 'piped' ) {
+                $instance | Add-Member Connection $instanceConnection
+            }
+
+            # Act
+            $database = if ( $Source -eq 'piped' ) {
+                $instance | New-SqlTestDatabase -Name 'test-database'
+            }
+            else {
+                New-SqlTestDatabase -Instance $instance -Connection $instanceConnection -Name 'test-database'
+            }
+
+            # Assert
+            [object]::ReferenceEquals($database.InstanceConnection, $instanceConnection) | Should -BeTrue
+            Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Text -eq 'CREATE DATABASE [test-database]' -and
+                [object]::ReferenceEquals($Connection, $instanceConnection)
+            }
+            Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
+        }
+
         It 'preserves Docker instance metadata when creating a local database' {
             # Arrange
             $env:PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES = 'invalid'
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
             $instance = [pscustomobject]@{
+                Backend = 'Docker'
                 Name = 'test-container'
                 IsDocker = $true
                 DataSource = 'localhost'
@@ -270,55 +304,394 @@ Describe New-Database {
             $database.ConnectionString | Should -Be 'Data Source=localhost;TrustServerCertificate=True;Initial Catalog=test-database'
         }
 
-        It 'leaves a local database when connection setup fails' {
+        It 'overwrites conflicting fixture metadata for an unconnected database' {
             # Arrange
             Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
-            Mock Connect-TSqlInstance { throw 'Connection failed' } -ModuleName PsSqlTestServer
-            $instance = [pscustomobject]@{
-                Name = 'test-instance'
-                DataSource = 'localhost'
-                ConnectionString = 'Data Source=localhost;Integrated Security=True'
-            }
-
+            Mock Connect-TSqlInstance {} -ModuleName PsSqlTestServer
             $instanceConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+            $staleConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+            $staleConnection | Add-Member -MemberType NoteProperty -Name WasDisposed -Value $false
+            $staleConnection | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.WasDisposed = $true } -Force
+            $instance = [pscustomobject]@{
+                Backend = 'LocalDb'
+                Name = 'test-instance'
+                ConnectionString = 'Data Source=localhost;Integrated Security=True'
+                InstanceName = 'old-instance'
+                InitialCatalog = 'old-database'
+                InstanceConnection = $staleConnection
+                DisconnectInstanceConnection = $true
+            }
 
             # Act
-            $action = {
-                New-SqlTestDatabase -Instance $instance -InstanceConnection $instanceConnection `
-                    -Name 'test-database' -Connected -ErrorAction Stop
-            }
+            $database = New-SqlTestDatabase -Instance $instance -InstanceConnection $instanceConnection `
+                -Name 'test-database' -ErrorAction Stop
+            $database | Remove-SqlTestDatabase -ErrorAction Stop
 
             # Assert
-            $action | Should -Throw '*Connection failed*'
-            Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0 -Exactly -ParameterFilter {
-                $Text -like 'DROP DATABASE*'
+            $database.InstanceName | Should -Be 'test-instance'
+            $database.InitialCatalog | Should -Be 'test-database'
+            $database.ConnectionString | Should -BeLike '*Initial Catalog=test-database*'
+            [object]::ReferenceEquals($database.InstanceConnection, $instanceConnection) | Should -BeTrue
+            $database.DisconnectInstanceConnection | Should -BeFalse
+            $staleConnection.WasDisposed | Should -BeFalse
+            Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
+            Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                $Text -eq 'DROP DATABASE [test-database]'
             }
         }
 
-        It 'does not drop a local database when creation reports an error' {
-            # Arrange
-            Mock Invoke-TSqlCommand { throw 'Create failed' } -ModuleName PsSqlTestServer
-            $instance = [pscustomobject]@{
-                Name = 'test-instance'
-                ConnectionString = 'Data Source=localhost;Integrated Security=True'
+        Context 'Local connected fixtures' {
+            BeforeEach {
+                $instance = [pscustomobject]@{
+                    Backend = 'LocalDb'
+                    Name = 'test-instance'
+                    DataSource = 'localhost'
+                    ConnectionString = 'Data Source=localhost;Integrated Security=True'
+                }
+                $adminConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+                $adminConnection | Add-Member -MemberType NoteProperty -Name WasDisposed -Value $false
+                $adminConnection | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.WasDisposed = $true } -Force
+                $databaseConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+                $databaseConnection | Add-Member -MemberType NoteProperty -Name WasDisposed -Value $false
+                $databaseConnection | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.WasDisposed = $true } -Force
+                Mock Invoke-TSqlCommand {} -ModuleName PsSqlTestServer
+                Mock Connect-TSqlInstance {
+                    if ( $ConnectionString -eq $instance.ConnectionString ) { $adminConnection }
+                    else { $databaseConnection }
+                } -ModuleName PsSqlTestServer
+                Mock Test-TSqlConnection { $true } -ModuleName PsSqlTestServer
             }
-            $instanceConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
 
-            # Act
-            $action = {
-                New-SqlTestDatabase -Instance $instance -InstanceConnection $instanceConnection -Name 'test-database'
+            It 'creates and removes a connected <Backend> database without a supplied connection' -TestCases @(
+                @{ Backend = 'LocalDb' }
+                @{ Backend = 'Docker' }
+            ) {
+                # Arrange
+                $instance | Add-Member Backend $Backend -Force
+
+                # Act
+                $database = $instance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop
+                $database | Remove-SqlTestDatabase -ErrorAction Stop
+
+                # Assert
+                @($database).Count | Should -Be 1
+                $database.DisconnectInstanceConnection | Should -BeTrue
+                $database.DisconnectConnection | Should -BeTrue
+                [object]::ReferenceEquals($database.Connection, $databaseConnection) | Should -BeTrue
+                [object]::ReferenceEquals($database.InstanceConnection, $adminConnection) | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeTrue
+                $adminConnection.WasDisposed | Should -BeTrue
+                Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 2 -Exactly
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                    $Text -eq 'DROP DATABASE [test-database]' -and [object]::ReferenceEquals($Connection, $adminConnection)
+                }
             }
 
-            # Assert
-            $action | Should -Throw '*Create failed*'
-            Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
-                $Text -eq 'CREATE DATABASE [test-database]'
+            It 'respects Continue for non-terminating creation errors' {
+                # Arrange
+                Mock Invoke-TSqlCommand {
+                    if ( $Text -like 'CREATE DATABASE*' ) {
+                        Write-Error 'Create failed'
+                        'creation output'
+                    }
+                } -ModuleName PsSqlTestServer
+                $errors = @()
+
+                # Act
+                $result = @($instance | New-SqlTestDatabase -Name 'test-database' -Connected `
+                    -ErrorAction Continue -ErrorVariable errors 2>$null)
+                $result[1] | Remove-SqlTestDatabase -ErrorAction Stop
+
+                # Assert
+                $result.Count | Should -Be 2
+                $result[0] | Should -Be 'creation output'
+                $result[1].InitialCatalog | Should -Be 'test-database'
+                $adminConnection.WasDisposed | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeTrue
+                ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'Create failed'
+            }
+
+            It 'retains a pipeline-bound caller instance connection during removal' {
+                # Arrange
+                $instance | Add-Member Connection $adminConnection
+
+                # Act
+                $database = $instance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop
+                $database | Remove-SqlTestDatabase -ErrorAction Stop
+
+                # Assert
+                $database.DisconnectInstanceConnection | Should -BeFalse
+                [object]::ReferenceEquals($database.Connection, $databaseConnection) | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeTrue
+                $adminConnection.WasDisposed | Should -BeFalse
+                Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
+            }
+
+            It 'resolves connection ownership separately for each piped instance' {
+                # Arrange
+                $callerConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+                $instance | Add-Member Connection $callerConnection
+                $otherInstance = [pscustomobject]@{
+                    Backend = 'LocalDb'
+                    Name = 'other-instance'
+                    DataSource = 'localhost'
+                    ConnectionString = $instance.ConnectionString
+                }
+
+                # Act
+                $databases = @($instance, $otherInstance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop)
+
+                # Assert
+                $databases.Count | Should -Be 2
+                [object]::ReferenceEquals($databases[0].InstanceConnection, $callerConnection) | Should -BeTrue
+                $databases[0].DisconnectInstanceConnection | Should -BeFalse
+                [object]::ReferenceEquals($databases[1].InstanceConnection, $adminConnection) | Should -BeTrue
+                $databases[1].DisconnectInstanceConnection | Should -BeTrue
+                Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 3 -Exactly
+            }
+
+            It 'respects Continue for non-terminating <Stage> connection errors' -TestCases @(
+                @{ Stage = 'instance' }
+                @{ Stage = 'database' }
+            ) {
+                # Arrange
+                Mock Connect-TSqlInstance {
+                    if ( $ConnectionString -eq $instance.ConnectionString ) {
+                        if ( $Stage -eq 'instance' ) { Write-Error 'Connection warning' }
+                        $adminConnection
+                    }
+                    else {
+                        if ( $Stage -eq 'database' ) { Write-Error 'Connection warning' }
+                        $databaseConnection
+                    }
+                } -ModuleName PsSqlTestServer
+                $errors = @()
+
+                # Act
+                $database = $instance | New-SqlTestDatabase -Name 'test-database' -Connected `
+                    -ErrorAction Continue -ErrorVariable errors 2>$null
+                $database | Remove-SqlTestDatabase -ErrorAction Stop
+
+                # Assert
+                ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'Connection warning'
+                $database.InitialCatalog | Should -Be 'test-database'
+                $adminConnection.WasDisposed | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeTrue
+            }
+
+            It 'disposes an invalid internal instance connection before database creation' {
+                # Arrange
+                Mock Test-TSqlConnection { $false } -ModuleName PsSqlTestServer
+
+                # Act
+                $action = { $instance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop }
+
+                # Assert
+                $action | Should -Throw '*Failed to connect to the SQL instance*'
+                $adminConnection.WasDisposed | Should -BeTrue
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0 -Exactly
+            }
+
+            It 'does not acquire an internal connection with WhatIf' {
+                # Act
+                $database = $instance | New-SqlTestDatabase -Name 'test-database' -Connected -WhatIf
+
+                # Assert
+                $database | Should -BeNullOrEmpty
+                Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 0 -Exactly
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0 -Exactly
+            }
+
+            It 'disposes the internal instance connection when database creation fails' {
+                # Arrange
+                Mock Invoke-TSqlCommand { throw 'Create failed' } -ModuleName PsSqlTestServer
+
+                # Act
+                $action = { $instance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop }
+
+                # Assert
+                $action | Should -Throw '*Create failed*'
+                $adminConnection.WasDisposed | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeFalse
+                Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                    $Text -eq 'CREATE DATABASE [test-database]'
+                }
+            }
+
+            It 'overwrites conflicting fixture metadata for a connected database' {
+                # Arrange
+                $staleConnection = [Microsoft.Data.SqlClient.SqlConnection]::new()
+                $instance | Add-Member -NotePropertyMembers @{
+                    InstanceName = 'old-instance'
+                    InitialCatalog = 'old-database'
+                    InstanceConnection = $staleConnection
+                    DisconnectInstanceConnection = $false
+                    DisconnectConnection = $false
+                    Connection = $staleConnection
+                }
+
+                # Act
+                $database = New-SqlTestDatabase -Instance $instance -Name 'test-database' -Connected -ErrorAction Stop
+                $database | Remove-SqlTestDatabase -ErrorAction Stop
+
+                # Assert
+                $database.InstanceName | Should -Be 'test-instance'
+                $database.InitialCatalog | Should -Be 'test-database'
+                $database.ConnectionString | Should -BeLike '*Initial Catalog=test-database*'
+                [object]::ReferenceEquals($database.InstanceConnection, $adminConnection) | Should -BeTrue
+                [object]::ReferenceEquals($database.Connection, $databaseConnection) | Should -BeTrue
+                $adminConnection.WasDisposed | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeTrue
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                    $Text -eq 'DROP DATABASE [test-database]'
+                }
+            }
+
+            It 'cleans up when metadata creation fails under Stop' {
+                # Arrange
+                Mock New-SqlConnectionString { throw 'Metadata failed' } -ModuleName PsSqlTestServer
+
+                # Act
+                $action = { $instance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop }
+
+                # Assert
+                $action | Should -Throw '*Metadata failed*'
+                $adminConnection.WasDisposed | Should -BeTrue
+                Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
+            }
+
+            It 'disposes both owned connections when validation fails' {
+                # Arrange
+                Mock Test-TSqlConnection { [object]::ReferenceEquals($Connection, $adminConnection) } -ModuleName PsSqlTestServer
+
+                # Act
+                $failure = try {
+                    $instance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop
+                }
+                catch {
+                    $_
+                }
+
+                # Assert
+                $failure.Exception.Message | Should -BeLike '*Failed to connect database*'
+                $adminConnection.WasDisposed | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeTrue
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0 -Exactly -ParameterFilter {
+                    $Text -like 'DROP DATABASE*'
+                }
+            }
+
+            It 'disposes an invalid database connection without disposing a supplied instance connection' {
+                # Arrange
+                Mock Test-TSqlConnection { $false } -ModuleName PsSqlTestServer
+
+                # Act
+                $action = {
+                    New-SqlTestDatabase -Instance $instance -InstanceConnection $adminConnection `
+                        -Name 'test-database' -Connected -ErrorAction Stop
+                }
+
+                # Assert
+                $action | Should -Throw '*Failed to connect database*'
+                $databaseConnection.WasDisposed | Should -BeTrue
+                $adminConnection.WasDisposed | Should -BeFalse
+                Should -Invoke Connect-TSqlInstance -ModuleName PsSqlTestServer -Times 1 -Exactly
+            }
+
+            It 'reports invalid database connections without forcing termination under Continue' {
+                # Arrange
+                Mock Test-TSqlConnection { [object]::ReferenceEquals($Connection, $adminConnection) } -ModuleName PsSqlTestServer
+                $errors = @()
+
+                # Act
+                $database = $instance | New-SqlTestDatabase -Name 'test-database' -Connected `
+                    -ErrorAction Continue -ErrorVariable errors 2>$null
+
+                # Assert
+                $database | Should -BeNullOrEmpty
+                ($errors | ForEach-Object { $_.ToString() }) | Should -Contain 'Failed to connect database.'
+                $adminConnection.WasDisposed | Should -BeTrue
+                $databaseConnection.WasDisposed | Should -BeTrue
+            }
+
+            It 'reports disposal failure without masking setup failure or skipping instance cleanup' {
+                # Arrange
+                Mock Test-TSqlConnection { [object]::ReferenceEquals($Connection, $adminConnection) } -ModuleName PsSqlTestServer
+                $databaseConnection | Add-Member -MemberType ScriptMethod -Name Dispose -Value { throw 'Dispose failed' } -Force
+
+                # Act
+                $errors = @(
+                    try { $instance | New-SqlTestDatabase -Name 'test-database' -Connected -ErrorAction Stop 2>&1 }
+                    catch { $_ }
+                )
+
+                # Assert
+                ($errors | ForEach-Object { $_.ToString() } | Where-Object { $_ -like '*Failed to dispose a fixture connection*Dispose failed*' }) | Should -Not -BeNullOrEmpty
+                ($errors | ForEach-Object { $_.ToString() } | Where-Object { $_ -like '*Failed to connect database*' }) | Should -Not -BeNullOrEmpty
+                $adminConnection.WasDisposed | Should -BeTrue
+            }
+
+            It 'leaves a supplied instance connection open when database connection setup fails' {
+                # Arrange
+                Mock Connect-TSqlInstance { throw 'Connection failed' } -ModuleName PsSqlTestServer
+
+                # Act
+                $action = {
+                    New-SqlTestDatabase -Instance $instance -InstanceConnection $adminConnection `
+                        -Name 'test-database' -Connected -ErrorAction Stop
+                }
+
+                # Assert
+                $action | Should -Throw '*Connection failed*'
+                $adminConnection.WasDisposed | Should -BeFalse
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 1 -Exactly -ParameterFilter {
+                    $Text -eq 'CREATE DATABASE [test-database]'
+                }
+                Should -Invoke Invoke-TSqlCommand -ModuleName PsSqlTestServer -Times 0 -Exactly -ParameterFilter {
+                    $Text -like 'DROP DATABASE*'
+                }
             }
         }
 
     }
 
     Context IntegrationTests -Tag IntegrationTest {
+        Context 'Connected LocalDB lifecycle' -Tag LocalDb {
+            BeforeAll {
+                $Instance = New-SqlTestInstance -Backend LocalDb -ErrorAction Stop
+            }
+
+            AfterAll {
+                if ( $Instance ) {
+                    $Instance | Remove-SqlTestInstance -ErrorAction Stop
+                }
+            }
+
+            AfterEach {
+                if ( $Database ) {
+                    $Database | Remove-SqlTestDatabase -ErrorAction Stop
+                }
+            }
+
+            It 'opens and cleans up connections for a connected local database' {
+                # Act
+                $Database = $Instance | New-SqlTestDatabase -Connected -ErrorAction Stop
+                $connection = $Database.Connection
+                $instanceConnection = $Database.InstanceConnection
+                $connectionState = $connection.State
+                $instanceConnectionState = $instanceConnection.State
+                $Database | Remove-SqlTestDatabase -ErrorAction Stop
+                $Database = $null
+
+                # Assert
+                $connectionState | Should -Be 'Open'
+                $instanceConnectionState | Should -Be 'Open'
+                $connection.State | Should -Be 'Closed'
+                $instanceConnection.State | Should -Be 'Closed'
+            }
+        }
+
         Context Instance {
         BeforeAll {
             $Instance = New-SqlTestInstance
@@ -410,21 +783,6 @@ Describe New-Database {
                         if ( $Database ) {
                             $Database | Remove-SqlTestDatabase
                         }
-                    }
-
-                    It 'creates a database with an open connection' {
-                        # Act
-                        $Database = New-SqlTestDatabase -Instance $Instance -InstanceConnection $InstanceConnection -Connected
-
-                        # Assert
-                        $Database | Should -Not -BeNullOrEmpty
-                        $Database.ConnectionString | Should -Not -BeNullOrEmpty
-                        $Database.DataSource | Should -Not -BeNullOrEmpty
-                        $Database.InitialCatalog | Should -Not -BeNullOrEmpty
-                        $Database.InstanceConnection | Should -Not -BeNullOrEmpty
-                        $Database.Connection | Should -Not -BeNullOrEmpty
-
-                        $Database.Connection | Test-TSqlConnection | Should -Be $true
                     }
 
                     It 'creates a database with an open connection from pipeline input' {

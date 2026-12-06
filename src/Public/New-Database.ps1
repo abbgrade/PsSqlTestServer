@@ -6,10 +6,13 @@ function New-Database {
     Creates a new database and returns the connection parameters.
 
     .DESCRIPTION
-    Creates a database for temporary use on an existing SQL Server instance. Local databases require an instance
-    connection, which is returned for later removal. Azure databases use the current Az context and require consent
-    through -AllowBillableResources, PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES, or the AllowBillableResources
-    property in .PsSqlTestServer.settings.json. Use -Connected to also open and return a database connection.
+    Creates a database for temporary use on an existing SQL Server instance with an Azure, LocalDb, or Docker Backend.
+    For local databases, supply an instance connection or use -Connected to open one internally. The instance
+    connection is returned for later removal. Use -Connected to also open and return a database connection.
+    For local databases, Remove-SqlTestDatabase disposes connections opened by this command; a supplied instance
+    connection remains open unless its cleanup flag is set. Azure databases use the current Az context and require
+    consent through -AllowBillableResources, PSSQLTESTSERVER_ALLOW_BILLABLE_RESOURCES, or the AllowBillableResources property in
+    .PsSqlTestServer.settings.json.
     If an Azure operation fails, resources may remain and incur charges. Check the subscription for resources created
     by this command and remove them when they are no longer needed.
 
@@ -42,6 +45,20 @@ function New-Database {
     PS> $database | Remove-SqlTestDatabase
     Closes the database connection and removes the database; the existing server and resource group remain.
 
+    .EXAMPLE
+    PS> $instance = $null
+    PS> $database = $null
+    PS> try {
+    >>     $instance = New-SqlTestInstance -Backend LocalDb -ErrorAction Stop
+    >>     $database = $instance | New-SqlTestDatabase -Connected -ErrorAction Stop
+    >>     $database.Connection.State
+    >> } finally {
+    >>     if ($database) { $database | Remove-SqlTestDatabase -ErrorAction Continue }
+    >>     if ($instance) { $instance | Remove-SqlTestInstance -ErrorAction Continue }
+    >> }
+    Creates a connected LocalDB database without a caller-supplied instance connection, then removes both resources.
+    Requires LocalDB and PsSqlLocalDb. Illustrative output: Open.
+
     .LINK
     https://abbgrade.github.io/PsSqlTestServer/docs/New-SqlTestDatabase.html
 
@@ -49,12 +66,12 @@ function New-Database {
 
     [CmdletBinding(SupportsShouldProcess)]
     param (
-        # Specifies the instance, to create the database in.
+        # Specifies the instance, which must have an Azure, LocalDb, or Docker Backend property.
         [Parameter( Mandatory, ValueFromPipeline )]
         [ValidateNotNullOrEmpty()]
         [PsObject] $Instance,
 
-        # Specifies the open SQL instance connection required for local databases.
+        # Specifies the open SQL instance connection required for unconnected local databases.
         [Parameter( ValueFromPipelineByPropertyName )]
         [ValidateNotNullOrEmpty()]
         [Alias('Connection')]
@@ -75,9 +92,14 @@ function New-Database {
     )
 
     process {
-        $isAzure = $Instance.Backend -eq 'Azure' -or
-        ( $Instance.ResourceGroupName -and $Instance.ServerName -and $Instance.FullyQualifiedDomainName )
+        # Require a known backend before choosing the provider.
+        if ( $Instance.Backend -notin 'Azure', 'LocalDb', 'Docker' ) {
+            Write-Error 'Instance Backend must be Azure, LocalDb, or Docker.'
+            return
+        }
+        $isAzure = $Instance.Backend -eq 'Azure'
 
+        # Validate Azure consent and provider metadata before creating resources.
         if ( $isAzure ) {
             $consent = Test-AzureConsent -AllowBillableResources:$AllowBillableResources `
                 -CallerDirectory $MyInvocation.PSScriptRoot
@@ -91,43 +113,84 @@ function New-Database {
                 return
             }
         }
-        elseif ( -not $InstanceConnection ) {
+        elseif ( -not $InstanceConnection -and -not $Connected.IsPresent ) {
+            # Unconnected local calls must supply their own administrative connection.
             Write-Error 'InstanceConnection is required to create a local database.'
             return
         }
 
+        # Honor WhatIf and confirmation before opening an internal connection.
         if ( -not $PSCmdlet.ShouldProcess($Name, 'Create SQL database') ) {
             return
         }
 
+        # The Azure provider handles creation after the outer confirmation.
         if ( $isAzure ) {
             New-AzureDatabase -Server $Instance -Name $Name -Connected:$Connected -Confirm:$false
             return
         }
-        else {
-            $Database = $Instance.PsObject.Copy()
-            $Database | Add-Member InstanceName $Database.Name
-            $Database.Name = $Name
+        $localInstanceConnection = $InstanceConnection
+        $databaseConnection = $null
 
-            Invoke-TSqlCommand "CREATE DATABASE [$Name]" -Connection $InstanceConnection
-
-            $Database | Add-Member InitialCatalog $Name
-            $Database.ConnectionString = New-SqlConnectionString `
-                -ConnectionString $Database.ConnectionString `
-                -InitialCatalog $Database.InitialCatalog
-            $Database | Add-Member InstanceConnection $InstanceConnection
-
-            if ( $Connected.IsPresent ) {
-                $DatabaseConnection = $Database | Connect-TSqlInstance
-                if ( $DatabaseConnection | Test-TSqlConnection ) {
-                    $Database.Connection = $DatabaseConnection
-                }
-                else {
-                    Write-Error "Failed to connect database."
+        try {
+            # Only connected creation may open a missing administrative connection.
+            if ( $Connected.IsPresent -and -not $localInstanceConnection ) {
+                $localInstanceConnection = Connect-TSqlInstance -ConnectionString $Instance.ConnectionString
+                if ( -not $localInstanceConnection -or -not ( $localInstanceConnection | Test-TSqlConnection ) ) {
+                    Write-Error 'Failed to connect to the SQL instance.'
+                    return
                 }
             }
 
+            # Build database metadata on a copy without changing the instance.
+            $Database = $Instance.PsObject.Copy()
+            $Database | Add-Member InstanceName $Database.Name -Force
+            $Database.Name = $Name
+
+            # Leave SQL output and errors to the caller's PowerShell preferences.
+            Invoke-TSqlCommand "CREATE DATABASE [$Name]" -Connection $localInstanceConnection
+
+            # Retain the administrative connection for later database removal.
+            $Database | Add-Member InitialCatalog $Name -Force
+            $Database.ConnectionString = New-SqlConnectionString `
+                -ConnectionString $Database.ConnectionString `
+                -InitialCatalog $Database.InitialCatalog
+            $Database | Add-Member -NotePropertyMembers ([ordered]@{
+                InstanceConnection = $localInstanceConnection
+                DisconnectInstanceConnection = -not $InstanceConnection
+            }) -Force
+
+            # A connected fixture also needs a database-specific connection.
+            if ( $Connected.IsPresent ) {
+                $databaseConnection = Connect-TSqlInstance -ConnectionString $Database.ConnectionString
+                if ( -not $databaseConnection -or -not ( $databaseConnection | Test-TSqlConnection ) ) {
+                    Write-Error 'Failed to connect database.'
+                    return
+                }
+                $Database | Add-Member Connection $databaseConnection -Force
+                $Database | Add-Member DisconnectConnection $true -Force
+            }
+
+            # Transfer owned connections to the returned database.
+            $databaseConnection = $null
+            $localInstanceConnection = $null
             Write-Output $Database
+        }
+        finally {
+            # Caller-supplied instance connections remain the caller's responsibility.
+            if ( $InstanceConnection ) { $localInstanceConnection = $null }
+            # Connections not transferred to the fixture remain the module's responsibility.
+            foreach ( $connection in $databaseConnection, $localInstanceConnection ) {
+                if ( $connection ) {
+                    try {
+                        $connection.Dispose()
+                    }
+                    catch {
+                        # Report the failure without skipping cleanup of the other connection.
+                        Write-Error "Failed to dispose a fixture connection: $_" -ErrorAction Continue
+                    }
+                }
+            }
         }
     }
 }

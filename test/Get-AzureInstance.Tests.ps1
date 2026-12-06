@@ -85,6 +85,7 @@ Describe Get-AzureInstance -Tag Azure {
             $instance = Get-SqlTestAzureInstance
 
             # Assert
+            $instance.Backend | Should -Be 'Azure'
             $instance.DataSource | Should -Be 'server.example.com'
             $instance.ConnectTimeout | Should -Be 30
             $instance.ConnectionString | Should -Be 'Data Source=server.example.com;Connect Timeout=30;Authentication=Active Directory Integrated'

@@ -21,10 +21,10 @@ Describe New-Instance {
             Mock Test-LocalDb { $true } -ModuleName PsSqlTestServer
             Mock Test-Docker { $true } -ModuleName PsSqlTestServer
             Mock Test-Azure { $true } -ModuleName PsSqlTestServer
-            Mock New-LocalInstance { [pscustomobject]@{ IsLocalDb = $true } } -ModuleName PsSqlTestServer
-            Mock New-DockerInstance { [pscustomobject]@{ IsDocker = $true } } -ModuleName PsSqlTestServer
+            Mock New-LocalInstance { [pscustomobject]@{ IsLocalDb = $true; Backend = 'LocalDb' } } -ModuleName PsSqlTestServer
+            Mock New-DockerInstance { [pscustomobject]@{ IsDocker = $true; Backend = 'Docker' } } -ModuleName PsSqlTestServer
             Mock New-AzureInstance {
-                [pscustomobject]@{ ServerName = 'test-server'; ResourceGroupName = 'test-group' }
+                [pscustomobject]@{ Backend = 'Azure'; ServerName = 'test-server'; ResourceGroupName = 'test-group' }
             } -ModuleName PsSqlTestServer
         }
 
@@ -84,6 +84,21 @@ Describe New-Instance {
 
             # Assert
             $instance.Backend | Should -Be $Requested
+        }
+
+        It 'accepts a <Requested> provider result that already has a backend' -TestCases @(
+            @{ Requested = 'LocalDb' }
+            @{ Requested = 'Docker' }
+            @{ Requested = 'Azure' }
+        ) {
+            # Act
+            $instance = New-SqlTestInstance -Backend $Requested -AllowBillableResources -ErrorAction Stop
+
+            # Assert
+            $instance.Backend | Should -Be $Requested
+            if ( $Requested -eq 'Azure' ) {
+                $instance.RemoveServer | Should -BeTrue
+            }
         }
 
         It 'finds consent in the calling script directory' {
